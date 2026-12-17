@@ -230,3 +230,14 @@ npm run build
 - **검증 결과**:
   - `npm test`: 전체 142개 테스트 모두 통과 (0 실패)
   - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
+
+## [2026-12-17 16:58] 업데이트 이력 (Commit ID: cc8e7ac)
+- **수정 내용**:
+  - 5자리 학번·이름 명단 붙여넣기 지원: 첫째 자리(학년), 둘째·셋째 자리(반), 넷째·다섯째 자리(번호)를 자동 분리해 학생 선택 및 자동완성 시 해당 칸에 채우도록 개선 (`src/roster.ts`, `src/main.ts`, `index.html`, `tests/roster.test.mjs`)
+  - 왼쪽 패널 「서명 요청 · 받은 신고서」의 학부모 서명 카드 우측 상단에 휴지통 아이콘 삭제 버튼(`.sign-card__remove`)을 추가해 교사가 카드를 바로 삭제할 수 있도록 개선 (`src/sign-panel.ts`, `src/styles.css`)
+  - 왼쪽 패널 입력 순서를 오른쪽 양식 순서와 일치하도록 조정: `보호자(법정대리인) 성명`을 `제출`에서 `학생` 안으로 이동하고, `결석 기간`과 `결석종류`의 위치를 맞바꿈 (`index.html`, `src/main.ts`)
+  - 담임 확인 패널의 `증명서류` 관련 텍스트를 `증빙서류`로 변경 (`index.html`, `src/main.ts`)
+  - 담임 확인 패널의 `확인방법`을 `학부모와 전화 또는 대면 상담을 통해 확인함 [ ]` 체크박스 선택 UI로 변경하고 기존 상태·미리보기 클릭과 동기화 (`index.html`, `src/main.ts`, `src/styles.css`)
+- **검증 결과**:
+  - `npx tsc --noEmit`: TypeScript 타입 오류 없이 통과
+  - `node --test tests/roster.test.mjs`: 7개 단위 테스트 모두 통과 (0 실패)
