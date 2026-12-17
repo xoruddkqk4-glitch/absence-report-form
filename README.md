@@ -251,3 +251,10 @@ npm run build
 - **검증 결과**:
   - `npx tsc --noEmit`: TypeScript 타입 오류 없이 통과
   - `node --test tests/roster.test.mjs tests/reason-presets.test.mjs`: 12개 단위 테스트 모두 통과 (0 실패)
+
+## [2026-12-17 17:29] 업데이트 이력 (Commit ID: 600ae06)
+- **수정 내용**:
+  - 질병 선택 시 사유 입력 영역 제목을 `결석내용 (병명 또는 사유)`에서 `사유(병명)`으로 변경 (`index.html`, `src/main.ts`)
+  - `출석인정` 하위 경조사 영역에서 `사유 직접 기록` 버튼을 제거하고 6개 경조사 항목을 3×2 그리드(`.condolence-grid`)로 배치했으며, 선택한 경조사 항목을 다시 클릭하면 해제되도록 토글 기능 추가 (`index.html`, `src/main.ts`, `src/styles.css`)
+- **검증 결과**:
+  - `npx tsc --noEmit`: TypeScript 타입 오류 없이 통과
