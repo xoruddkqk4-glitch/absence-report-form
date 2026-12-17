@@ -97,10 +97,19 @@
                 </div>
               </fieldset>
 
-              <fieldset>
-                <legend>결석내용 (병명 또는 사유)</legend>
+              <fieldset id="reason-fieldset">
+                <legend id="reason-legend">결석내용 (병명 또는 사유)</legend>
                 <input name="reason" type="text" maxlength="120" placeholder="예: 감기로 인한 병원 진료" aria-label="결석내용" />
                 <div id="reason-chips" class="chips" aria-label="자주 쓰는 사유"></div>
+                <div id="reason-manage" class="reason-manage" data-teacher-only>
+                  <button type="button" id="btn-reason-add" class="chip chip--tool">＋ 사유 추가</button>
+                  <button type="button" id="btn-reason-edit" class="chip chip--tool" aria-pressed="false">버튼 편집</button>
+                </div>
+                <div id="reason-editor" class="reason-editor" data-teacher-only hidden>
+                  <input id="reason-editor-input" type="text" maxlength="60" placeholder="버튼에 넣을 사유 입력" />
+                  <button type="button" id="btn-reason-editor-save" class="reason-editor__save">저장</button>
+                  <button type="button" id="btn-reason-editor-cancel">취소</button>
+                </div>
                 <p id="reason-hint" class="field-hint" hidden></p>
               </fieldset>
 
@@ -179,14 +188,13 @@
               <fieldset id="absence-type-fieldset" data-needs="absenceType:illness absenceType:unexcused absenceType:other absenceType:excused">
                 <legend>결석종류</legend>
                 <div class="chips" role="radiogroup" aria-label="결석종류">
-                  <label class="chip chip--option"><input type="radio" name="absenceType" value="" checked /><span>표시 안 함</span></label>
-                  <label class="chip chip--option" data-needs="absenceType:illness"><input type="radio" name="absenceType" value="illness" /><span>질병</span></label>
-                  <label class="chip chip--option" data-needs="absenceType:unexcused"><input type="radio" name="absenceType" value="unexcused" /><span>미인정</span></label>
-                  <label class="chip chip--option" data-needs="absenceType:other"><input type="radio" name="absenceType" value="other" /><span>기타</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:illness"><input type="radio" name="absenceType" value="illness" checked /><span>질병</span></label>
                   <label class="chip chip--option" data-needs="absenceType:excused"><input type="radio" name="absenceType" value="excused" /><span>출석인정</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:other"><input type="radio" name="absenceType" value="other" /><span>기타</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:unexcused"><input type="radio" name="absenceType" value="unexcused" /><span>미인정</span></label>
                 </div>
                 <div id="condolence-group" class="condolence-group" data-needs="condolence:marriage" hidden>
-                  <span class="condolence-group__label">출석 인정 세부 항목 (경조사 선택 시 해당란에 표시)</span>
+                  <span class="condolence-group__label">경조사 (선택 시 해당란에 ○ 표시)</span>
                   <div class="chips" role="radiogroup" aria-label="경조사">
                     <label class="chip chip--option"><input type="radio" name="condolence" value="" checked /><span>사유 직접 기록</span></label>
                     <label class="chip chip--option"><input type="radio" name="condolence" value="marriage" /><span>결혼·형제/자매/부/모 (1일)</span></label>
@@ -283,8 +291,15 @@
             <div id="form-panel-settings" class="form-tab-panel" role="tabpanel" aria-labelledby="form-tab-settings" tabindex="0" hidden>
               <fieldset data-teacher-only>
                 <legend>학생 명단</legend>
-                <p class="field-hint">한 줄에 한 명씩 <b>5자리 학번 이름</b> 순서로 적거나, 엑셀·나이스 명렬표에서 학번과 이름 칸을 복사해 붙여 넣으세요. 5자리 학번은 학년(1자리)·반(2자리)·번호(2자리)로 자동 인식됩니다. 이름 뒤에 보호자 성명을 적으면 보호자 칸도 함께 채웁니다.</p>
-                <textarea id="roster-text" rows="10" spellcheck="false" placeholder="10101 김가은&#10;10102 김나래 김보호&#10;10103 박다온"></textarea>
+                <div class="roster-add" id="roster-add-row">
+                  <label>학번 <input id="roster-add-id" type="text" maxlength="5" inputmode="numeric" placeholder="10101" /></label>
+                  <label>학생 이름 <input id="roster-add-name" type="text" maxlength="20" placeholder="김가은" /></label>
+                  <label>학부모 이름 <input id="roster-add-guardian" type="text" maxlength="20" placeholder="김보호" /></label>
+                  <label>담임 이름 <input id="roster-add-teacher" type="text" maxlength="20" placeholder="이담임" /></label>
+                  <button type="button" id="btn-roster-add" class="roster-add__btn">명단에 추가</button>
+                </div>
+                <p class="field-hint">위 칸에 <b>학번 · 학생 이름 · 학부모 이름 · 담임 이름</b>을 입력해 추가하거나, 엑셀·나이스 명렬표에서 4개 열을 복사해 아래에 붙여 넣으세요. 5자리 학번은 학년(1자리)·반(2자리)·번호(2자리)로 자동 인식됩니다.</p>
+                <textarea id="roster-text" rows="10" spellcheck="false" placeholder="10101&#9;김가은&#9;김보호&#9;이담임&#10;10102&#9;김나래&#9;박보호&#9;이담임&#10;10103&#9;박다온&#9;&#9;이담임"></textarea>
                 <p id="roster-status" class="field-hint" role="status"></p>
               </fieldset>
 

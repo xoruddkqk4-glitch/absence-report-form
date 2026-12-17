@@ -377,6 +377,90 @@ html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
 .roster-chips .chip.is-active b { color: #bfdbfe; }
 .roster-chips .chip.is-queued { background: #ecfdf5; border-color: #6ee7b7; }
 
+/* ───────────── 사유 버튼 추가 · 수정 · 삭제 ───────────── */
+.reason-manage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; }
+.reason-manage[hidden] { display: none; }
+.chip--tool {
+  border-style: dashed;
+  background: #fff;
+  color: #4b5563 !important;
+  padding: 4px 10px;
+}
+.chip--tool[aria-pressed="true"] {
+  border-style: solid;
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8 !important;
+  font-weight: 600;
+}
+.reason-chip-edit {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  overflow: hidden;
+}
+.reason-chip-edit .chip { border: 0; border-radius: 0; background: transparent; padding-right: 6px; }
+.reason-chip-edit .chip.is-active { background: #2563eb; }
+.reason-chip-edit__btn {
+  border: 0;
+  border-left: 1px solid #e2e8f0;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 7px;
+  cursor: pointer;
+}
+.reason-chip-edit__btn:hover { background: #eff6ff; color: #1d4ed8; }
+.reason-chip-edit__btn--del:hover { background: #fef2f2; color: #dc2626; }
+.reason-editor { display: flex; align-items: center; gap: 6px; margin: 6px 0 8px; }
+.reason-editor[hidden] { display: none; }
+.reason-editor input { flex: 1; min-width: 0; }
+.reason-editor button {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.reason-editor button:hover { background: #f3f4f6; }
+.reason-editor .reason-editor__save {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #fff;
+  font-weight: 600;
+}
+.reason-editor .reason-editor__save:hover { background: #1d4ed8; }
+
+/* ───────────── 명단 개별 추가 (학번 · 학생 · 학부모 · 담임) ───────────── */
+.roster-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+  margin-bottom: 10px;
+}
+.roster-add label { margin-bottom: 0; }
+.roster-add__btn {
+  grid-column: 1 / -1;
+  padding: 8px 12px;
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.roster-add__btn:hover { background: #dbeafe; }
+
 .button-danger {
   padding: 7px 12px;
   border: 1px solid #fca5a5;

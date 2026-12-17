@@ -14,7 +14,11 @@ import { printPdf, renderFirstPagePng, saveFile, savePdfFile, type PdfSaveResult
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
 import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
-import { findByName, findByNumber, formatStudentCode, parseRoster, type Student } from './roster.ts';
+import { findByName, findByNumber, formatStudentCode, parseRoster, upsertRosterLine, type Student } from './roster.ts';
+import {
+  addReasonPreset, categoryOf, cloneDefaultPresets, normalizeReasonPresets,
+  removeReasonPreset, updateReasonPreset, type ReasonCategory, type ReasonPresets,
+} from './reason-presets.ts';
 import { copyText, setupSignPanel, type SignPanel } from './sign-panel.ts';
 import { setupParentPanel, type ParentPanel } from './parent-panel.ts';
 import { locateSpots } from './preview-spots.ts';
@@ -258,6 +262,7 @@ const STORAGE_PREFIX = PARENT_MODE ? 'absence-report-form:parent:' : 'absence-re
 const DRAFT_KEY = `${STORAGE_PREFIX}draft:v1`;
 const ROSTER_KEY = `${STORAGE_PREFIX}roster:v1`;
 const RECENT_KEY = `${STORAGE_PREFIX}recent:v1`;
+const REASON_PRESETS_KEY = `${STORAGE_PREFIX}reason-presets:v1`;
 
 function loadJson<T>(key: string): T | null {
   try {
@@ -389,9 +394,15 @@ function renderRoster(): void {
     option.label = labelOf(student);
     return option;
   }));
+  const guardianCount = roster.filter((s) => s.guardian).length;
+  const teacherCount = roster.filter((s) => s.teacher).length;
+  const extras = [
+    guardianCount > 0 ? `학부모 ${guardianCount}명` : '',
+    teacherCount > 0 ? `담임 ${teacherCount}명` : '',
+  ].filter(Boolean).join(', ');
   rosterStatusEl.textContent = roster.length > 0
-    ? `학생 ${roster.length}명을 읽었습니다${roster.some((s) => s.guardian) ? ` (보호자 ${roster.filter((s) => s.guardian).length}명 포함)` : ''}.`
-    : (rosterTextEl.value.trim() ? '읽을 수 있는 학생이 없습니다. 한 줄에 「5자리 학번 이름」(예: 10101 김가은) 순서로 적어 주세요.' : '');
+    ? `학생 ${roster.length}명을 읽었습니다${extras ? ` (${extras} 포함)` : ''}.`
+    : (rosterTextEl.value.trim() ? '읽을 수 있는 학생이 없습니다. 한 줄에 「학번 이름 [학부모] [담임]」(예: 10101 김가은 김보호 이담임) 순서로 적어 주세요.' : '');
 }
 
 function pickStudent(student: Student): void {
@@ -401,6 +412,7 @@ function pickStudent(student: Student): void {
   input('studentName').value = student.name;
   // 보호자 칸은 학생마다 다르므로, 명단에 보호자가 없으면 앞 학생의 이름이 남지 않게 비운다.
   input('guardianName').value = student.guardian;
+  if (student.teacher) input('teacherName').value = student.teacher;
   onFormChanged();
 }
 
@@ -417,7 +429,7 @@ function setupRoster(): void {
     const student = chip ? roster[Number(chip.dataset.index)] : undefined;
     if (student) pickStudent(student);
   });
-  // 번호만 치면 이름이, 이름을 고르면 학년·반·번호가 따라온다.
+  // 번호만 치면 이름이, 이름을 고르면 학년·반·번호·보호자·담임이 따라온다.
   input('number').addEventListener('input', () => {
     const student = findByNumber(roster, input('number').value, input('grade').value, input('classNo').value);
     if (!student) return;
@@ -425,6 +437,7 @@ function setupRoster(): void {
     if (student.classNo) input('classNo').value = student.classNo;
     input('studentName').value = student.name;
     input('guardianName').value = student.guardian;
+    if (student.teacher) input('teacherName').value = student.teacher;
   });
   input('studentName').addEventListener('input', () => {
     const student = findByName(roster, input('studentName').value);
@@ -433,6 +446,43 @@ function setupRoster(): void {
     if (student.classNo) input('classNo').value = student.classNo;
     input('number').value = student.number;
     if (student.guardian) input('guardianName').value = student.guardian;
+    if (student.teacher) input('teacherName').value = student.teacher;
+  });
+
+  const addRow = document.getElementById('roster-add-row');
+  const addId = document.getElementById('roster-add-id') as HTMLInputElement | null;
+  const addName = document.getElementById('roster-add-name') as HTMLInputElement | null;
+  const addGuardian = document.getElementById('roster-add-guardian') as HTMLInputElement | null;
+  const addTeacher = document.getElementById('roster-add-teacher') as HTMLInputElement | null;
+  const addButton = document.getElementById('btn-roster-add') as HTMLButtonElement | null;
+  const addOne = (): void => {
+    if (!addId || !addName || !addGuardian || !addTeacher) return;
+    const name = addName.value.trim();
+    if (!name) {
+      setStatus('학생 이름을 입력해 주세요.', true);
+      addName.focus();
+      return;
+    }
+    rosterTextEl.value = upsertRosterLine(rosterTextEl.value, {
+      studentId: addId.value,
+      name,
+      guardian: addGuardian.value,
+      teacher: addTeacher.value,
+    });
+    roster = parseRoster(rosterTextEl.value);
+    saveJson(ROSTER_KEY, rosterTextEl.value);
+    renderRoster();
+    addId.value = '';
+    addName.value = '';
+    addGuardian.value = '';
+    addId.focus();
+    setStatus(`${name} 학생을 명단에 추가했습니다.`);
+  };
+  addButton?.addEventListener('click', addOne);
+  addRow?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    addOne();
   });
 }
 
@@ -552,23 +602,96 @@ function setupDateSteps(): void {
 // ---------------------------------------------------------------------------
 // 빠른 선택 칩 · 최근 값
 
-const REASON_PRESETS = ['감기', '독감', '장염', '발열', '복통', '두통', '병원 진료', '코로나19'];
 const RECENT_LIMIT = 6;
 
 interface Recents { reason: string[]; issuer: string[] }
 let recents: Recents = { reason: [], issuer: [] };
+let reasonPresets: ReasonPresets = cloneDefaultPresets();
+let reasonEditMode = false;
+let reasonEditingIndex: number | null = null;
+
+function currentReasonCategory(): ReasonCategory {
+  return categoryOf(radios('absenceType').find((el) => el.checked)?.value ?? '');
+}
+
+function saveReasonPresets(): void {
+  saveJson(REASON_PRESETS_KEY, reasonPresets);
+}
+
+function closeReasonEditor(): void {
+  reasonEditingIndex = null;
+  const editor = document.getElementById('reason-editor');
+  const editorInput = document.getElementById('reason-editor-input') as HTMLInputElement | null;
+  if (editor) editor.hidden = true;
+  if (editorInput) editorInput.value = '';
+}
+
+function openReasonEditor(index: number | null, initialValue = ''): void {
+  reasonEditingIndex = index;
+  const editor = document.getElementById('reason-editor');
+  const editorInput = document.getElementById('reason-editor-input') as HTMLInputElement | null;
+  const saveBtn = document.getElementById('btn-reason-editor-save');
+  if (editor) editor.hidden = false;
+  if (saveBtn) saveBtn.textContent = index === null ? '추가' : '수정';
+  if (editorInput) {
+    editorInput.value = initialValue;
+    editorInput.focus();
+    editorInput.select();
+  }
+}
 
 function renderRecents(): void {
-  const current = input('reason').value.trim();
-  const custom = recents.reason.filter((value) => !REASON_PRESETS.includes(value));
-  reasonChipsEl.replaceChildren(...[...REASON_PRESETS, ...custom].map((value) => {
+  const category = currentReasonCategory();
+  const legend = document.getElementById('reason-legend');
+  const reasonField = input('reason');
+  if (category === 'excused') {
+    if (legend) legend.textContent = '사유(기록)';
+    reasonField.placeholder = '예: 생리통, 법정감염병, 천재지변 등';
+    reasonField.setAttribute('aria-label', '출석인정 사유(기록)');
+  } else if (category === 'other') {
+    if (legend) legend.textContent = '사유(기록)';
+    reasonField.placeholder = '예: 부모·가족 봉양, 가사 조력, 간병 등';
+    reasonField.setAttribute('aria-label', '기타 사유(기록)');
+  } else {
+    if (legend) legend.textContent = '결석내용 (병명 또는 사유)';
+    reasonField.placeholder = '예: 감기로 인한 병원 진료';
+    reasonField.setAttribute('aria-label', '결석내용');
+  }
+
+  const editToggle = document.getElementById('btn-reason-edit');
+  if (editToggle) {
+    editToggle.setAttribute('aria-pressed', String(reasonEditMode));
+    editToggle.textContent = reasonEditMode ? '편집 완료' : '버튼 편집';
+  }
+
+  const current = reasonField.value.trim();
+  const items = reasonPresets[category];
+  reasonChipsEl.replaceChildren(...items.map((value, index) => {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = `chip${REASON_PRESETS.includes(value) ? '' : ' chip--recent'}${value === current ? ' is-active' : ''}`;
+    chip.className = `chip${value === current ? ' is-active' : ''}`;
     chip.dataset.reason = value;
     chip.textContent = value;
-    if (!REASON_PRESETS.includes(value)) chip.title = '최근에 적은 사유';
-    return chip;
+    if (!reasonEditMode || PARENT_MODE) return chip;
+
+    const wrap = document.createElement('span');
+    wrap.className = 'reason-chip-edit';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'reason-chip-edit__btn';
+    editBtn.dataset.reasonEdit = String(index);
+    editBtn.title = '수정';
+    editBtn.setAttribute('aria-label', `${value} 수정`);
+    editBtn.textContent = '✎';
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'reason-chip-edit__btn reason-chip-edit__btn--del';
+    delBtn.dataset.reasonDelete = String(index);
+    delBtn.title = '삭제';
+    delBtn.setAttribute('aria-label', `${value} 삭제`);
+    delBtn.textContent = '✕';
+    wrap.append(chip, editBtn, delBtn);
+    return wrap;
   }));
   issuerOptionsEl.replaceChildren(...recents.issuer.map((value) => {
     const option = document.createElement('option');
@@ -592,23 +715,102 @@ function setupChips(): void {
   const saved = loadJson<Partial<Recents>>(RECENT_KEY);
   const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []);
   recents = { reason: strings(saved?.reason), issuer: strings(saved?.issuer) };
+  reasonPresets = normalizeReasonPresets(loadJson(REASON_PRESETS_KEY));
+
   reasonChipsEl.addEventListener('click', (event) => {
-    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-reason]');
+    const target = event.target as HTMLElement;
+    const editBtn = target.closest<HTMLButtonElement>('button[data-reason-edit]');
+    if (editBtn) {
+      const index = Number(editBtn.dataset.reasonEdit);
+      openReasonEditor(index, reasonPresets[currentReasonCategory()][index] ?? '');
+      return;
+    }
+    const delBtn = target.closest<HTMLButtonElement>('button[data-reason-delete]');
+    if (delBtn) {
+      const index = Number(delBtn.dataset.reasonDelete);
+      const category = currentReasonCategory();
+      reasonPresets = removeReasonPreset(reasonPresets, category, index);
+      saveReasonPresets();
+      if (reasonEditingIndex === index) closeReasonEditor();
+      renderRecents();
+      setStatus('사유 버튼을 삭제했습니다.');
+      return;
+    }
+    const chip = target.closest<HTMLButtonElement>('button[data-reason]');
     if (!chip) return;
     const reason = input('reason');
     reason.value = reason.value.trim() === chip.dataset.reason ? '' : chip.dataset.reason ?? '';
-    if (reason.value && guardianPicksType() && !(radios('absenceType').find((el) => el.checked)?.value)) {
-      const illness = radios('absenceType').find((el) => el.value === 'illness');
-      if (illness) illness.checked = true;
+    if (reason.value && guardianPicksType()) {
+      const currentType = radios('absenceType').find((el) => el.checked)?.value ?? '';
+      if (!currentType) {
+        const illness = radios('absenceType').find((el) => el.value === 'illness');
+        if (illness) illness.checked = true;
+      } else if (currentType === 'excused') {
+        const none = radios('condolence').find((c) => c.value === '');
+        if (none) none.checked = true;
+      }
     }
     onFormChanged();
   });
+
+  document.getElementById('btn-reason-add')?.addEventListener('click', () => openReasonEditor(null, ''));
+  document.getElementById('btn-reason-edit')?.addEventListener('click', () => {
+    reasonEditMode = !reasonEditMode;
+    if (!reasonEditMode) closeReasonEditor();
+    renderRecents();
+  });
+  const saveEditor = (): void => {
+    const editorInput = document.getElementById('reason-editor-input') as HTMLInputElement | null;
+    if (!editorInput) return;
+    const text = editorInput.value.trim();
+    if (!text) {
+      editorInput.focus();
+      return;
+    }
+    const category = currentReasonCategory();
+    const next = reasonEditingIndex === null
+      ? addReasonPreset(reasonPresets, category, text)
+      : updateReasonPreset(reasonPresets, category, reasonEditingIndex, text);
+    if (next === reasonPresets) {
+      setStatus('이미 같은 사유 버튼이 있습니다.', true);
+      editorInput.focus();
+      editorInput.select();
+      return;
+    }
+    const isAdd = reasonEditingIndex === null;
+    reasonPresets = next;
+    saveReasonPresets();
+    closeReasonEditor();
+    renderRecents();
+    setStatus(isAdd ? '사유 버튼을 추가했습니다.' : '사유 버튼을 수정했습니다.');
+  };
+  document.getElementById('btn-reason-editor-save')?.addEventListener('click', saveEditor);
+  document.getElementById('btn-reason-editor-cancel')?.addEventListener('click', closeReasonEditor);
+  document.getElementById('reason-editor-input')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveEditor();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeReasonEditor();
+    }
+  });
+
+  input('reason').addEventListener('input', () => {
+    if (currentReasonCategory() === 'excused' && input('reason').value.trim()) {
+      const none = radios('condolence').find((c) => c.value === '');
+      if (none && !none.checked) none.checked = true;
+    }
+  });
+
   for (const el of radios('absenceType')) {
     el.addEventListener('change', () => {
       if (el.checked && el.value !== 'excused') {
         const none = radios('condolence').find((c) => c.value === '');
         if (none) none.checked = true;
       }
+      closeReasonEditor();
+      renderRecents();
     });
   }
   for (const el of radios('condolence')) {
@@ -682,7 +884,7 @@ function syncConditionalFields(): void {
       reasonHint.textContent = '위 「결석종류」에서 질병·출석인정·기타 중 하나를 고르면 해당 칸에 들어갑니다.';
       reasonHint.hidden = false;
     } else if (absenceType === 'excused' && condolence !== '') {
-      reasonHint.textContent = '경조사 항목을 골랐습니다. 사유 칸을 따로 적지 않아도 됩니다.';
+      reasonHint.textContent = '경조사 항목을 골랐습니다. 사유를 직접 적거나 아래 사유 버튼을 누르면 사유(기록)으로 전환됩니다.';
       reasonHint.hidden = false;
     } else {
       reasonHint.hidden = true;
@@ -915,7 +1117,7 @@ const EDIT_GROUPS: Record<string, EditGroup> = {
   reason: {
     title: '결석내용 (병명 또는 사유)',
     fields: [{ name: 'reason', label: '결석내용', size: 'wide' }],
-    choices: () => mirrorButtons(reasonChipsEl.querySelectorAll<HTMLButtonElement>('button')),
+    choices: () => mirrorButtons(reasonChipsEl.querySelectorAll<HTMLButtonElement>('button[data-reason]')),
   },
   evidenceOther: {
     title: () => (formHas('evidenceDoctor') || formHas('evidencePharmacy') ? '증명서류 — 기타' : '증명서류'),
@@ -1046,7 +1248,7 @@ function activateSpot(key: string): EditSpec | null {
       }
       // 고른 것을 다시 누르면 표시를 지운다. 「기타 ( )」는 적을 것이 있어 입력 창을 연다.
       if (!control.checked) pickRadio(control.name, control.value);
-      else if (!edit) pickRadio(control.name, '');
+      else if (!edit && radios(control.name).some((el) => el.value === '')) pickRadio(control.name, '');
     } else {
       control.checked = !control.checked;
       // 「없음」은 다른 낱말과 함께 고르지 않는다 — 폼의 change 처리가 맡는다.
@@ -1385,7 +1587,7 @@ function setupActions(): void {
       ? '이 브라우저에 저장된 신고서 내용, 서명, 최근 사유를 모두 지울까요?'
       : '이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유, 서명 요청과 받은 서명을 모두 지울까요?')) return;
     try {
-      for (const key of [DRAFT_KEY, ROSTER_KEY, RECENT_KEY]) localStorage.removeItem(key);
+      for (const key of [DRAFT_KEY, ROSTER_KEY, RECENT_KEY, REASON_PRESETS_KEY]) localStorage.removeItem(key);
     } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ }
     signPanel?.clearAll();
     parentPanel?.clearAll();
@@ -1393,6 +1595,9 @@ function setupActions(): void {
     queue = [];
     roster = [];
     recents = { reason: [], issuer: [] };
+    reasonPresets = cloneDefaultPresets();
+    reasonEditMode = false;
+    closeReasonEditor();
     rosterTextEl.value = '';
     daysManual = false;
     const fresh = emptyValues();
@@ -1582,10 +1787,20 @@ async function initialize(): Promise<void> {
   setupTeacherStamp();
   setupParentUrl();
   setupPreviewEditing();
-  // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
+  // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단·버튼 편집기 같은 보조 입력칸은 제외한다).
   const confirmPhoneCheckEl = document.getElementById('confirm-method-phone-check');
+  const reasonEditorInputEl = document.getElementById('reason-editor-input');
+  const rosterAddRowEl = document.getElementById('roster-add-row');
   formEl.addEventListener('input', (event) => {
-    if (event.target !== rosterTextEl && event.target !== schoolSelectEl && event.target !== confirmPhoneCheckEl) onFormChanged();
+    const target = event.target as HTMLElement | null;
+    if (
+      target === rosterTextEl
+      || target === schoolSelectEl
+      || target === confirmPhoneCheckEl
+      || target === reasonEditorInputEl
+      || (target && rosterAddRowEl?.contains(target))
+    ) return;
+    onFormChanged();
   });
   formEl.addEventListener('submit', (event) => event.preventDefault());
   syncPeriod();
