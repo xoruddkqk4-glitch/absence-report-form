@@ -7,6 +7,6 @@
  * 둘 다 비워 두면 「보호자 서명 받기」 기능이 꺼진다 (나머지는 그대로 쓸 수 있다).
  */
 export const firebaseConfig = {
-  projectId: '',
-  apiKey: '',
+  projectId: 'absence-report-form',
+  apiKey: 'AIzaSyCQ9uSuQn4h_e1jCa6A2BjQCAaUUPnXWYw',
 };
