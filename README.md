@@ -223,3 +223,10 @@ npm run build
 - **검증 결과**:
   - `npm test`: 전체 142개 테스트 모두 통과 (0 실패)
   - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
+
+## [2026-12-17 15:48] 업데이트 이력 (Commit ID: 5da142a)
+- **수정 내용**:
+  - 처음 방문하는 교사가 주요 기능을 바로 찾을 수 있도록 상단 머리말의 「쓰는 법 · 소개」 버튼(`.header-link`)과 입력 폼의 「명단 · 설정」 탭(`#form-tab-settings`, 교사용 미선택 상태)에 두꺼운 테두리(`3px`)와 옅은 형광 배경(`#ecff99`), 진한 굵은 글씨(`#1a2e05`)를 적용 (`src/styles.css`)
+- **검증 결과**:
+  - `npm test`: 전체 142개 테스트 모두 통과 (0 실패)
+  - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
