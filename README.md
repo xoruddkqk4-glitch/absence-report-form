@@ -200,3 +200,10 @@ npm run build
 - **검증 결과**:
   - `npm test`: 전체 141개 테스트 모두 통과 (0 실패 — 기존 6개 학교 + 홍대부여고 1쪽 유지, 긴 사유 축소, 미리보기 클릭 좌표, 보호자 서명 `(인)` 정렬, 가로 구분선 본문 너비 표시, 메타데이터 제거 포함)
   - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
+
+## [2026-12-17 14:45] 업데이트 이력 (Commit ID: f5e6a8b)
+- **수정 내용**:
+  - 우리 학교 전용 Firebase 프로젝트(`absence-report-form`) 연동: `.firebaserc`의 `default` 프로젝트 ID 및 `src/firebase-config.ts`의 `projectId`·`apiKey` 설정 반영으로 「보호자 서명 받기」 원격 서명 기능 활성화
+- **검증 결과**:
+  - `npm test`: 전체 141개 테스트 모두 통과 (0 실패)
+  - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
