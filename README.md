@@ -207,3 +207,12 @@ npm run build
 - **검증 결과**:
   - `npm test`: 전체 141개 테스트 모두 통과 (0 실패)
   - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
+
+## [2026-12-17 14:59] 업데이트 이력 (Commit ID: d699632)
+- **수정 내용**:
+  - 학생 `학년 · 반`과 하단 담임 확인서 `학년 · 반`을 동일하게 연동하고, 하단 `teacherGrade`·`teacherClassNo` 미리보기 클릭 자리 추가 (`src/absence-fill.ts`, `src/main.ts`)
+  - 담임 도장(`src/stamp.ts`, `index.html`, `src/styles.css`, `src/absence-fill.ts`) 기능 및 담임 `(인)` 위치 삽입 반영
+  - `/about.html` (`about.html`, `src/about.css`)에서 타 학교 양식을 제거하고 홍익대학교사범대학부속여자고등학교 전용 단일 양식 카드·링크로 정비
+- **검증 결과**:
+  - `npm test`: 전체 142개 테스트 모두 통과 (0 실패 — 하단 학년·반 동일 채우기 및 `teacherGrade`·`teacherClassNo` 자리, 담임 도장 위치 검증 포함)
+  - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
