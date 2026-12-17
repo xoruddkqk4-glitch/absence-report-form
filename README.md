@@ -2,9 +2,11 @@
 
 결석신고서 한글(HWPX) 양식을 웹 화면에서 빠르게 채워 **HWPX 다운로드 · PDF/인쇄 · 미리보기**까지 하는 정적 웹앱입니다.
 
-**바로 쓰기 → https://ngryun.github.io/absence-report-form/**
+**바로 쓰기 (홍대부여고 전용) → https://xoruddkqk4-glitch.github.io/absence-report-form/**
 
-**쓰는 법 · 작동 원리 한눈에 보기 → https://ngryun.github.io/absence-report-form/about.html** (눌러 보는 시연이 있는 소개 화면)
+**학부모용 작성 화면 → https://xoruddkqk4-glitch.github.io/absence-report-form/?mode=parent**
+
+**쓰는 법 · 작동 원리 한눈에 보기 → https://xoruddkqk4-glitch.github.io/absence-report-form/about.html** (눌러 보는 시연이 있는 소개 화면)
 
 [출장신청서 자동작성(business-trip-form)](https://github.com/ngryun/business-trip-form)과 같은 구조(Vite + TypeScript + rhwp 엔진)로 만들었습니다.
 
@@ -23,6 +25,7 @@
 | 천진초등학교 | 「제 학년 번」 — 반 칸 없음. 결석내용 칸이 한 줄이라 긴 사유는 글자를 줄여 넣음 |
 | 인흥초등학교 | 괄호 대신 `[ ]` 칸에 표시(√). 보호자 쪽 증명서류에 「없음」, 확인방법이 가정방문 · 전화연락 · 기타 줄로 나뉨 |
 | 고성중학교 | 결석 종류(질병 · 출석인정 · 기타)를 **보호자가** 고름. 기간이 한 줄, 증명서류는 이름만 적음. 처리방법 · 담임 증명서류 · 가정 방문 칸이 없고 「담임의견」 칸이 있음 |
+| 홍익대학교사범대학부속여자고등학교 | 출결 종류(□결석·지각·조퇴·결과), 시작·종료 교시, 경조사 6개 세부 항목 및 구분별 사유(질병·출석 인정·기타) 입력, 담임확인서 증빙서류(병원서류·경조사관련·기타)·학부모 상담 확인 표시 |
 
 주소 끝에 `?school=goseong-ms` 처럼 붙이면 그 학교 양식으로 바로 열립니다 (학교 이름은 [`src/schools.ts`](src/schools.ts) 의 `id`). 그렇게 연 뒤 화면에서 다른 학교를 고르면 주소의 학교도 따라 바뀝니다 — 새로 고쳐도 고른 학교 그대로입니다. 학교를 더하는 방법은 [아래](#학교-양식-더하기)에 있습니다.
 
@@ -185,3 +188,15 @@ npm run build
 - HWP 처리 엔진: [rhwp](https://github.com/edwardkim/rhwp) (`@rhwp/core`, MIT). `src/upstream/` 은 rhwp-studio 의 뷰어 코드입니다. 엔진에 함께 든 글꼴·코드의 라이선스 고지는 빌드할 때 `dist/licenses/rhwp/` 로 같이 나갑니다.
 - 글꼴: `assets/fonts/FONTS.md` 참고 (모두 SIL OFL).
 - 이 저장소의 코드는 MIT 라이선스입니다.
+
+---
+
+## [2026-12-17 14:36] 업데이트 이력 (Commit ID: c83eae1)
+- **수정 내용**:
+  - 홍익대학교사범대학부속여자고등학교 2026 결석신고서 양식(`public/templates/hongik-ghs.hwpx`) 추출·등록 및 `홍대부여고 결석신고서 작성` 전용 웹페이지(`DEFAULT_SCHOOL = 'hongik-ghs'`, `SINGLE_SCHOOL_MODE = true`) 구현
+  - `tools/template-tools.ts`, `src/absence-fill.ts`, `src/absence-document.ts`, `src/preview-spots.ts` 확장: 다중 표·최상위 문단 양식 지원, 출결종류(□→■)·교시·경조사(6종)·구분별 사유·담임확인서 채우기, 보호자 서명 `(인)` 좌표(`cellPaperOrigin`) 및 미리보기 클릭 지원
+  - 웹 미리보기 화면의 가운데 가로 구분선(`widthRelTo="PARA"` 점선 문단띠)이 본문 너비로 또렷하게 표시되도록 `fixPreviewDividers` 보정 추가 (`file` 모드 HWPX 원본 보존)
+  - `src/firebase-config.ts`, `.firebaserc`에서 원작자 Firebase 설정을 비워 추후 학교 전용 프로젝트 연동 준비 및 `.gitignore`에 `.data/`, `.agents/` 추가
+- **검증 결과**:
+  - `npm test`: 전체 141개 테스트 모두 통과 (0 실패 — 기존 6개 학교 + 홍대부여고 1쪽 유지, 긴 사유 축소, 미리보기 클릭 좌표, 보호자 서명 `(인)` 정렬, 가로 구분선 본문 너비 표시, 메타데이터 제거 포함)
+  - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
