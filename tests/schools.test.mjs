@@ -47,6 +47,10 @@ const spotEngine = (doc) => ({
   getCellParagraphLengthByPath: (sec, para, path) => doc.getCellParagraphLengthByPath(sec, para, path),
   getTextInCellByPath: (sec, para, path, offset, count) => doc.getTextInCellByPath(sec, para, path, offset, count),
   getCursorRectByPath: (sec, para, path, offset) => JSON.parse(doc.getCursorRectByPath(sec, para, path, offset)),
+  getParagraphCount: (sec) => doc.getParagraphCount(sec),
+  getParagraphLength: (sec, para) => doc.getParagraphLength(sec, para),
+  getTextRange: (sec, para, offset, count) => doc.getTextRange(sec, para, offset, count),
+  getCursorRect: (sec, para, offset) => JSON.parse(doc.getCursorRect(sec, para, offset)),
 });
 
 test('학교 목록과 양식 파일이 서로 맞는다', () => {
@@ -166,20 +170,24 @@ const absent = (id) => {
 };
 
 test('학교마다 있는 칸이 다르다', () => {
-  assert.deepEqual(absent('ganseong-es'), ['evidenceNone', 'teacherOpinion']);
-  assert.deepEqual(absent('geoseong-es'), ['evidenceNone', 'teacherOpinion']);
-  assert.deepEqual(absent('ayajin-es'), ['evidenceNone', 'teacherOpinion']);
-  assert.deepEqual(absent('cheonjin-es'), ['evidenceNone', 'teacherOpinion']);
-  assert.deepEqual(absent('inheung-es'), ['teacherOpinion']);
-  assert.deepEqual(absent('goseong-ms'), ['timing', 'evidenceDoctor', 'evidencePharmacy', 'evidenceNone', 'disposal', 'teacherEvidence', 'issue']);
+  assert.deepEqual(absent('ganseong-es'), ['attendanceKind', 'evidenceNone', 'teacherOpinion']);
+  assert.deepEqual(absent('geoseong-es'), ['attendanceKind', 'evidenceNone', 'teacherOpinion']);
+  assert.deepEqual(absent('ayajin-es'), ['attendanceKind', 'evidenceNone', 'teacherOpinion']);
+  assert.deepEqual(absent('cheonjin-es'), ['attendanceKind', 'evidenceNone', 'teacherOpinion']);
+  assert.deepEqual(absent('inheung-es'), ['attendanceKind', 'teacherOpinion']);
+  assert.deepEqual(absent('goseong-ms'), ['timing', 'attendanceKind', 'evidenceDoctor', 'evidencePharmacy', 'evidenceNone', 'disposal', 'teacherEvidence', 'issue']);
+  assert.deepEqual(absent('hongik-ghs'), ['timing', 'evidenceDoctor', 'evidencePharmacy', 'evidenceOther', 'evidenceNone', 'disposal', 'confirmDetail', 'issue', 'teacherDate', 'teacherOpinion']);
 
   const keys = (id) => templates.get(id).keys;
   // 천진초: 「제 학년 번」 — 반 칸이 없다.
   assert.ok(!keys('cheonjin-es').has('classNo') && keys('cheonjin-es').has('grade') && keys('cheonjin-es').has('number'));
-  for (const id of ['ganseong-es', 'geoseong-es', 'goseong-ms', 'ayajin-es', 'inheung-es']) assert.ok(keys(id).has('classNo'), id);
-  // 고성중: 결석 종류를 보호자가 고른다 (미인정은 없다). 담임의견 칸이 있고, 가정 방문은 없다.
+  for (const id of ['ganseong-es', 'geoseong-es', 'goseong-ms', 'ayajin-es', 'inheung-es', 'hongik-ghs']) assert.ok(keys(id).has('classNo'), id);
+  // 고성중 · 홍대부여고: 결석 종류를 보호자가 고른다 (미인정은 없다).
   assert.ok(templates.get('goseong-ms').guardianKeys.has('absenceType:illness'));
+  assert.ok(templates.get('hongik-ghs').guardianKeys.has('absenceType:illness'));
+  assert.ok(templates.get('hongik-ghs').guardianKeys.has('submitDate'));
   assert.ok(!keys('goseong-ms').has('absenceType:unexcused') && !keys('goseong-ms').has('confirmMethod:visit'));
+  assert.ok(!keys('hongik-ghs').has('absenceType:unexcused') && !keys('hongik-ghs').has('confirmMethod:visit'));
   assert.ok(keys('goseong-ms').has('teacherOpinion') && keys('goseong-ms').has('confirmMethod:other'));
   for (const id of ['ganseong-es', 'geoseong-es', 'cheonjin-es', 'ayajin-es', 'inheung-es']) {
     assert.ok(!templates.get(id).guardianKeys.has('absenceType:illness') && keys(id).has('absenceType:unexcused'), id);
@@ -291,6 +299,80 @@ test('인흥초: [ ] 칸에 표시하고, 확인방법은 고른 줄에만 적�
   // 보호자 쪽 「없음」
   const none = lines(id, sample(id, { evidenceDoctor: false, evidenceOther: '', evidenceNone: true, teacherEvidence: [] , teacherEvidenceOther: '' }));
   assert.equal(none.filter((line) => /^\[\s*○\s*\] 없음$/.test(line)).length, 1);
+});
+
+test('홍익대학교사범대학부속여자고등학교: 출결종류·교시·경조사·구분별 사유·담임확인서', () => {
+  const id = 'hongik-ghs';
+  const template = templates.get(id);
+  assert.ok(template.guardianKeys.has('submitDate'));
+
+  for (const [kind, expected] of [
+    ['absent', /■결석\s+□지각\s+□조퇴\s+□결과/],
+    ['late', /□결석\s+■지각\s+□조퇴\s+□결과/],
+    ['early', /□결석\s+□지각\s+■조퇴\s+□결과/],
+    ['skip', /□결석\s+□지각\s+□조퇴\s+■결과/],
+  ]) {
+    const values = sample(id, {
+      attendanceKind: kind,
+      startPeriod: '1',
+      endPeriod: '7',
+      teacherEvidence: ['병원서류', '경조사관련'],
+      teacherEvidenceOther: '진료확인서',
+    });
+    const out = lines(id, values);
+    assert.match(lineWith(id, values, '보호자 연서로'), expected);
+    assert.match(lineWith(id, values, '교시)'), /^2026\s*년\s+12\s*월\s+7\s*일\(\s*1\s*교시\)\s*∼\s*2026\s*년\s+12\s*월\s+8\s*일\(\s*7\s*교시\)$/);
+    assert.ok(out.includes('감기'));
+    assert.match(lineWith(id, values, '제출일:'), /^제출일:\s*2026\s*년\s+12\s*월\s+9\s*일$/);
+    assert.match(lineWith(id, values, '증빙서류:'), /^증빙서류:\s*■병원서류 \(진단서, 처방전, 진료확인서 등\)\s+■경조사관련\s+■기타\(\s*진료확인서\s*\)$/);
+    assert.match(lineWith(id, values, '담임 :'), /^3학년\s+2\s+반\s+담임 :\s+김철수\s+\(인\)$/);
+    assert.equal(pages(buildHwpx(template, [values], { mode: 'preview' }).bytes), 1);
+  }
+
+  // 경조사 6개 세부 항목
+  const condolenceExpected = {
+    marriage: '형제, 자매, 부, 모 (1일)',
+    adoption: '학생 본인 (20일)',
+    death_parent: '부모, 조부모, 외조부모 (5일)',
+    death_great: '증조부모ㆍ외증조부모 (3일)',
+    death_sibling: '형제ㆍ자매 및 그의 배우자 (3일)',
+    death_aunt: '부모의 형제·자매 및 그의 배우자 (3일)',
+  };
+  for (const [condolence, label] of Object.entries(condolenceExpected)) {
+    const out = lines(id, sample(id, { absenceType: 'excused', condolence, reason: '' }));
+    const idx = out.indexOf(label);
+    assert.ok(idx >= 0, label);
+    assert.equal(out[idx + 1], '○', `${label} 다음 칸에 ○`);
+    assert.ok(!out.includes('감기'));
+  }
+
+  // 출석 인정(경조사 아님) 사유 기록 + 기타 사유 기록
+  for (const [absenceType, reasonText] of [
+    ['excused', '법정 감염병 확진에 따른 등교 중지'],
+    ['other', '가족 간병으로 인한 학교장 인정 결석'],
+  ]) {
+    const values = sample(id, { absenceType, condolence: '', reason: reasonText });
+    const out = lines(id, values);
+    assert.ok(out.includes(reasonText), `${absenceType}: ${reasonText}`);
+    const idx = out.indexOf(reasonText);
+    assert.equal(out[idx + 1], '○', `${absenceType}: 해당란 ○`);
+    assert.equal(pages(buildHwpx(template, [values], { mode: 'preview' }).bytes), 1, absenceType);
+  }
+
+  // 담임확인서: 증빙서류 자동 ○ · 상담 확인 ○
+  const filled = lines(id, sample(id, { teacherEvidence: ['병원서류'], teacherEvidenceOther: '', confirmMethod: 'phone' }));
+  assert.equal(filled[filled.findIndex((l) => l.includes('증빙서류:')) + 1], '○');
+  assert.equal(filled[filled.findIndex((l) => l.includes('담임교사가 학부모와')) + 1], '○');
+
+  // 미리보기에서 가운데 가로 구분선이 쪽 오른쪽으로 밀리지 않고 본문 너비로 그려진다.
+  const preview = buildHwpx(template, [emptyValues()], { mode: 'preview' });
+  withDoc(preview.bytes, (doc) => {
+    const page = JSON.parse(doc.getPageInfo(0));
+    const shape = JSON.parse(doc.getPageControlLayout(0)).controls.find((c) => c.type === 'shape');
+    assert.ok(shape, '가로선 도형');
+    assert.ok(shape.x >= 70 && shape.x <= 85, `가로선 시작 x=${shape.x}`);
+    assert.ok(shape.w > 600 && shape.x + shape.w <= page.width, `가로선 너비 w=${shape.w}`);
+  });
 });
 
 test('아주 긴 사유: 칸에 줄을 늘릴 높이가 없는 양식(천진초 — 결석내용 칸이 한 줄)만 넘친다고 알린다', () => {

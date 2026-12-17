@@ -12,6 +12,8 @@ import { fontWidths } from './font-widths.ts';
 import { decodeBase64, pngSize } from './png.ts';
 
 export type Timing = '' | 'before' | 'after';
+export type AttendanceKind = '' | 'absent' | 'late' | 'early' | 'skip';
+export type CondolenceKind = '' | 'marriage' | 'adoption' | 'death_parent' | 'death_great' | 'death_sibling' | 'death_aunt';
 export type Disposal = '' | 'return' | 'shred';
 export type AbsenceType = '' | 'illness' | 'unexcused' | 'other' | 'excused';
 export type ConfirmMethod = '' | 'phone' | 'visit' | 'other';
@@ -24,10 +26,16 @@ export interface AbsenceValues {
   studentName: string;
   /** 「결석(하고자, 하였으므로)」 중 표시할 쪽. 비우면 표시하지 않는다. */
   timing: Timing;
-  /** 결석 기간 (YYYY-MM-DD) 과 일수 */
+  /** 출결 종류 (결석 · 지각 · 조퇴 · 결과) — 그런 칸이 있는 양식에서만 쓴다 */
+  attendanceKind: AttendanceKind;
+  /** 결석 기간 (YYYY-MM-DD), 시작/종료 교시, 일수 */
   startDate: string;
   endDate: string;
+  startPeriod: string;
+  endPeriod: string;
   days: string;
+  /** 경조사 (출석 인정 하위 선택) — 그런 칸이 있는 양식에서만 쓴다 */
+  condolence: CondolenceKind;
   /** 결석내용 (병명 또는 사유) */
   reason: string;
   /** 증명서류 ㈎ 의사진단서·의견서, ㈏ 처방전·약봉투, ㈐ 기타(글자) */
@@ -68,8 +76,9 @@ export const DEFAULT_MARK = '○';
 export function emptyValues(): AbsenceValues {
   return {
     grade: '', classNo: '', number: '', studentName: '',
-    timing: '',
-    startDate: '', endDate: '', days: '',
+    timing: '', attendanceKind: '',
+    startDate: '', endDate: '', startPeriod: '', endPeriod: '', days: '',
+    condolence: '',
     reason: '',
     evidenceDoctor: false, evidencePharmacy: false, evidenceOther: '', evidenceNone: false,
     disposal: '',
@@ -91,6 +100,7 @@ export const FIELD_LABELS: Record<string, string> = {
   student: '학년·반·번호',
   name: '학생 성명',
   timing: '결석(하고자, 하였으므로)',
+  attendanceKind: '출결 종류',
   start: '기간 시작일',
   end: '기간 종료일·일수',
   reason: '결석내용',
@@ -240,6 +250,8 @@ class Para {
   /** 문단 끝의 빈 run 이 가진 글자모양 — 문단 끝에 덧붙이는 글자는 이 모양을 따른다. */
   endPr: string | null = null;
   changed = false;
+  /** 같은 폭의 기호만 바꾼 문단 — 원본 줄 나눔 정보(lineseg)를 그대로 둔다. */
+  preserveLineseg = false;
   /** 미리보기에서 눌러 고칠 수 있는 자리 — 글자를 바꿔 넣으면 따라 움직인다 */
   marks: Array<{ key: string; start: number; end: number }> = [];
 
@@ -546,6 +558,8 @@ interface FillContext {
   role: string;
   /** 그 쓰임을 정해 준 이름표의 글자모양 (없으면 빈 글자) — 이름표 아랫줄에 적는 글은 이름표의 크기를 따른다 */
   rolePr: string;
+  /** 바로 앞 칸이 다음 빈(○ 표시) 칸에 넘기는 역할 */
+  markNext: string;
   /** 이 신고서에서 지금까지 지나온 가장 안쪽 문단의 수 (자리의 주소를 찾는 데 쓴다) */
   leaf: number;
 }
@@ -611,7 +625,7 @@ function yearFill(m: RegExpExecArray, group: number, year: string): string {
   return fitBlank(year, blank.length);
 }
 
-const YEAR = String.raw`(\d{4}|20\s+|\s+)`;
+const YEAR = String.raw`(\d{4}|202\s+|20\s+|\s+)`;
 
 /**
  * 이름이 빈칸보다 길어 줄이 늘어난 만큼, 문단 앞의 자리 맞춤용 공백을 덜어 낸다 —
@@ -673,6 +687,17 @@ const lineBlank = (text: string): RegExpExecArray | null => /\((\s+)\)\s*$/d.exe
 const TYPE_NAMES = String.raw`질병|미인정|출석\s*인정|인정|기\s*타`;
 const TYPE_KEYS: Record<string, AbsenceType> = { 질병: 'illness', 미인정: 'unexcused', 출석인정: 'excused', 인정: 'excused', 기타: 'other' };
 const CONFIRM_ROWS: Record<string, 'visit' | 'phone' | 'other'> = { 가정방문: 'visit', 전화연락: 'phone', 기타: 'other' };
+const ATTENDANCE_KINDS: ReadonlyArray<[label: string, value: AttendanceKind]> = [
+  ['결석', 'absent'], ['지각', 'late'], ['조퇴', 'early'], ['결과', 'skip'],
+];
+const CONDOLENCE_ROWS: ReadonlyArray<[pattern: RegExp, key: CondolenceKind]> = [
+  [/^형제,자매,부,모\(1일\)$/, 'marriage'],
+  [/^학생본인\(20일\)$/, 'adoption'],
+  [/^부모,조부모,외조부모\(5일\)$/, 'death_parent'],
+  [/^증조부모[ㆍ·]외증조부모\(3일\)$/, 'death_great'],
+  [/^형제[ㆍ·]자매및그의배우자\(3일\)$/, 'death_sibling'],
+  [/^부모의형제[ㆍ·]자매및그의배우자\(3일\)$/, 'death_aunt'],
+];
 
 /** 확인방법이 줄마다 나뉜 양식에서, 확인한 때·대화자를 적을 줄 — 가정 방문을 골랐으면 그 줄, 아니면 전화 연락 줄. */
 const confirmTargetRow = (values: AbsenceValues): 'visit' | 'phone' => (values.confirmMethod === 'visit' ? 'visit' : 'phone');
@@ -689,6 +714,39 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
 
   // ── 아랫줄에 값을 적는 이름표 — 이 줄에는 아무것도 적지 않는다 ─────────────
   if (ctx.role === 'caption') return;
+
+  // ── 출석 인정 안내문 — 사유를 적지 않았을 때 눌러 고칠 자리만 잡아 둔다 ──
+  if (ctx.role === 'reasonExcusedHint') {
+    para.mark('reasonExcused', ...wholeSpan(para.text));
+    return;
+  }
+
+  // ── 해당란에 ○ 표시 칸 (질병 · 경조사 · 출석인정 · 기타 · 증빙서류 · 상담 확인) ──
+  if (ctx.role.startsWith('mark:')) {
+    const kind = ctx.role.slice('mark:'.length);
+    if (kind.startsWith('absenceType:')) {
+      const type = kind.slice('absenceType:'.length) as AbsenceType;
+      hit(ctx, para, 'absenceType');
+      const on = v.absenceType === type && (type !== 'excused' || !v.condolence);
+      if (on) para.replace(0, text.length, mark, para.prs[0] ?? para.endPr ?? undefined);
+      para.mark(kind, ...wholeSpan(para.text));
+    } else if (kind.startsWith('condolence:')) {
+      const condolence = kind.slice('condolence:'.length) as CondolenceKind;
+      hit(ctx, para, 'absenceType');
+      if (v.absenceType === 'excused' && v.condolence === condolence) {
+        para.replace(0, text.length, mark, para.prs[0] ?? para.endPr ?? undefined);
+      }
+      para.mark(kind, ...wholeSpan(para.text));
+    } else if (kind === 'teacherEvidenceCheck') {
+      const on = v.teacherEvidence.some((w) => w === '병원서류' || w === '경조사관련') || cleanInput(v.teacherEvidenceOther) !== '';
+      if (on) para.replace(0, text.length, mark, para.prs[0] ?? para.endPr ?? undefined);
+    } else if (kind === 'confirmMethod:phone') {
+      hit(ctx, para, 'confirmMethod');
+      if (v.confirmMethod === 'phone') para.replace(0, text.length, mark, para.prs[0] ?? para.endPr ?? undefined);
+      para.mark('confirmMethod:phone', ...wholeSpan(para.text));
+    }
+    return;
+  }
 
   // ── 「학급담임」 이름표 아랫줄에 따로 있는 「(서명 또는 인)」 — 이름을 그 앞에 적는다 ──
   if (ctx.role === 'teacherSign') {
@@ -708,9 +766,14 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
   }
 
   // ── 빈칸뿐이라 칸의 모양으로 알아본 문단 ──────────────────────────────
-  if (ctx.role === 'reason' || ctx.role === 'evidenceFree' || ctx.role === 'teacherOpinion' || ctx.role === 'confirmPerson') {
+  if (ctx.role === 'reason' || ctx.role === 'reasonIllness' || ctx.role === 'reasonExcused' || ctx.role === 'reasonOther'
+    || ctx.role === 'studentName' || ctx.role === 'evidenceFree' || ctx.role === 'teacherOpinion' || ctx.role === 'confirmPerson') {
     const [field, key, value] = ({
       reason: ['reason', 'reason', v.reason],
+      reasonIllness: ['reason', 'reason', v.absenceType === 'illness' ? v.reason : ''],
+      reasonExcused: ['reason', 'reasonExcused', v.absenceType === 'excused' && !v.condolence ? v.reason : ''],
+      reasonOther: ['reason', 'reasonOther', v.absenceType === 'other' ? v.reason : ''],
+      studentName: ['name', 'studentName', v.studentName],
       evidenceFree: ['evidenceOther', 'evidenceOther', v.evidenceOther],
       teacherOpinion: ['teacherOpinion', 'teacherOpinion', v.teacherOpinion],
       confirmPerson: ['confirmDetail', 'confirmPerson', v.confirmPerson],
@@ -770,6 +833,44 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
       const [start, end] = span(m, group);
       para.restyle(start, end, (pr) => ctx.styles.chosen(pr));
     }
+    return;
+  }
+
+  // 출결 종류 : □결석  □지각  □조퇴  □결과
+  if ((m = /□결석\s+□지각\s+□조퇴\s+□결과/d.exec(text))) {
+    hit(ctx, para, 'attendanceKind');
+    for (const [label, value] of ATTENDANCE_KINDS) {
+      const box = text.indexOf(`□${label}`, m.index);
+      if (box >= 0) para.mark(`attendanceKind:${value}`, box, box + 1 + label.length);
+    }
+    for (const [label, value] of [...ATTENDANCE_KINDS].reverse()) {
+      if (v.attendanceKind !== value) continue;
+      const box = text.indexOf(`□${label}`, m.index);
+      if (box >= 0) {
+        para.replace(box, box + 1, '■');
+        para.preserveLineseg = true;
+      }
+    }
+    return;
+  }
+
+  // (기간 · 교시 한 줄 양식) 202 년 월 일( 교시) ∼ 202 년 월 일( 교시)
+  if ((m = new RegExp(String.raw`^\s*${YEAR}년(\s+)월(\s+)일\((\s+)교시\)\s*[∼~-]\s*${YEAR}년(\s+)월(\s+)일\((\s+)교시\)\s*$`, 'd').exec(text))) {
+    hit(ctx, para, 'start');
+    ctx.found.add('end');
+    para.mark('startDate', span(m, 1)[0], text.indexOf('일(', span(m, 3)[1]) + 1);
+    para.mark('startPeriod', text.indexOf('(', span(m, 3)[1]), text.indexOf(')', span(m, 4)[1]) + 1);
+    para.mark('endDate', span(m, 5)[0], text.indexOf('일(', span(m, 7)[1]) + 1);
+    para.mark('endPeriod', text.indexOf('(', span(m, 7)[1]), text.indexOf(')', span(m, 8)[1]) + 1);
+    const from = splitDate(v.startDate);
+    const to = splitDate(v.endDate);
+    const edits: GroupEdit[] = [
+      [4, blankFill(m, 4, cleanInput(v.startPeriod))],
+      [8, blankFill(m, 8, cleanInput(v.endPeriod))],
+    ];
+    if (from) edits.push([1, yearFill(m, 1, from.year)], [2, blankFill(m, 2, from.month)], [3, blankFill(m, 3, from.day)]);
+    if (to) edits.push([5, yearFill(m, 5, to.year)], [6, blankFill(m, 6, to.month)], [7, blankFill(m, 7, to.day)]);
+    editGroups(para, m, edits);
     return;
   }
 
@@ -900,6 +1001,15 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
     return;
   }
 
+  // 제출일: 202  년     월     일
+  if ((m = new RegExp(String.raw`^\s*제출일\s*:\s*${YEAR}년(\s+)월(\s+)일\s*$`, 'd').exec(text))) {
+    hit(ctx, para, 'submitDate');
+    const date = splitDate(v.submitDate);
+    if (date) editGroups(para, m, [[1, yearFill(m, 1, date.year)], [2, blankFill(m, 2, date.month)], [3, blankFill(m, 3, date.day)]]);
+    para.mark('submitDate', ...wholeSpan(para.text));
+    return;
+  }
+
   // 2026년     월     일  — 첫째는 제출일, 둘째는 담임 확인일
   if ((m = new RegExp(String.raw`^\s*?${YEAR}년(\s+)월(\s+)일\s*$`, 'd').exec(text))) {
     ctx.dateLines += 1;
@@ -923,6 +1033,16 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
     return;
   }
 
+  // 「보호자」 이름표 옆 칸에 「                (인)」만 있는 양식
+  if (ctx.part === 'guardian' && ctx.label === '보호자' && (m = /^(\s+)\((?:서명 또는 )?인\)\s*$/d.exec(text))) {
+    hit(ctx, para, 'guardian');
+    para.mark('guardianName', 0, span(m, 1)[1]);
+    const filled = blankFill(m, 1, cleanInput(v.guardianName), v.guardianSign ? 'left' : 'center', 1);
+    editGroups(para, m, [[1, filled, undefined, true]]);
+    if (filled) trimLeading(para, displayWidth(filled) - m[1].length);
+    return;
+  }
+
   // 간성초등학교장 귀하 — 이 아래는 담임교사 확인서
   if ((m = /^\s*(\S.*학교장)\s*귀하\s*$/d.exec(text))) {
     hit(ctx, para, 'school');
@@ -930,6 +1050,24 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
     if (school && `${school}장` !== m[1]) editGroups(para, m, [[1, `${school}장`]]);
     para.mark('schoolName', ...wholeSpan(para.text));
     ctx.part = 'teacher';
+    return;
+  }
+
+  // 증빙서류: □병원서류 (진단서, 처방전, 진료확인서 등)  □경조사관련  □기타(           )
+  if (ctx.part === 'teacher' && (m = /증빙서류\s*:\s*(□)병원서류[\s\S]*?(□)경조사관련\s+(□)기타\s*\((\s+)\)/d.exec(text))) {
+    hit(ctx, para, 'teacherEvidence');
+    const docAt = text.indexOf('□병원서류', m.index);
+    para.mark('teacherEvidence:병원서류', docAt, docAt + '□병원서류'.length);
+    const conAt = text.indexOf('□경조사관련', docAt);
+    para.mark('teacherEvidence:경조사관련', conAt, conAt + '□경조사관련'.length);
+    const etcAt = text.indexOf('□기타', conAt);
+    para.mark('teacherEvidenceOther', etcAt, span(m, 4)[1] + 1);
+    const other = cleanInput(v.teacherEvidenceOther);
+    const edits: GroupEdit[] = [];
+    if (v.teacherEvidence.includes('병원서류')) edits.push([1, '■']);
+    if (v.teacherEvidence.includes('경조사관련')) edits.push([2, '■']);
+    if (other) edits.push([3, '■'], [4, blankFill(m, 4, other, 'left', 1), undefined, true]);
+    editGroups(para, m, edits);
     return;
   }
 
@@ -1044,6 +1182,19 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
     return;
   }
 
+  // 학년    반   담임 :                (인)
+  if (ctx.part === 'teacher' && (m = /^(\s*)학년(\s+)반(\s+)담임\s*:(\s+)\((?:서명 또는 )?인\)\s*$/d.exec(text))) {
+    hit(ctx, para, 'teacher');
+    para.mark('teacherName', text.indexOf('담임'), span(m, 4)[1]);
+    const filled = blankFill(m, 4, cleanInput(v.teacherName), 'center', 1);
+    editGroups(para, m, [
+      [1, cleanInput(v.grade) || null],
+      [2, blankFill(m, 2, cleanInput(v.classNo))],
+      [4, filled, undefined, true],
+    ]);
+    return;
+  }
+
   // 학급 담임                (인)   /   담임   (인)   /   학급 담임   (서명 또는 인)
   if ((m = /(?:학급\s*)?담임(\s+)\((?:서명 또는 )?인\)/d.exec(text))) {
     hit(ctx, para, 'teacher');
@@ -1067,8 +1218,8 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
 const LEAF_CELL_SRC = String.raw`<hp:tc [^>]*>(?:(?!<hp:tc |<hp:tbl )[\s\S])*?<\/hp:tc>`;
 /** 가장 안쪽 표 칸, 또는 (그런 칸 밖의) 가장 안쪽 문단 — 문서에 나오는 순서대로. */
 const CELL_OR_PARA_RE = new RegExp(`${LEAF_CELL_SRC}|${LEAF_PARA_RE.source}`, 'g');
-/** 각주·미주 — 그 안의 문단은 양식의 칸이 아니다. */
-const NOTE_RE = /<hp:(footNote|endNote)\b[\s\S]*?<\/hp:\1>/g;
+/** 각주·미주·머리말·꼬리말 — 그 안의 문단은 양식의 칸이 아니다. */
+const NOTE_RE = /<hp:(footNote|endNote|header|footer)\b[\s\S]*?<\/hp:\1>/g;
 
 function noteRanges(xml: string): Array<[number, number]> {
   return [...xml.matchAll(NOTE_RE)].map((m) => [m.index, m.index + m[0].length]);
@@ -1111,17 +1262,43 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   const notes = noteRanges(cellXml);
   const pieces = [...cellXml.matchAll(LEAF_PARA_RE)]
     .filter((m) => !notes.some(([start, end]) => m.index > start && m.index < end))
-    .map((m) => ({ start: m.index, xml: m[0], text: parsePara(m[0])?.para.text ?? null, role: '', pr: '', drop: false, after: '' }));
+    .map((m) => ({ start: m.index, xml: m[0], text: parsePara(m[0])?.para.text ?? null, role: '', pr: '', drop: false, after: '', afterRole: '' }));
   const blank = (index: number): boolean => pieces[index] !== undefined && pieces[index].text !== null && squeeze(pieces[index].text!) === '';
   const v = ctx.values;
+  let nextMark = '';
 
   if (pieces.length > 0 && pieces.every((_, index) => blank(index))) {
-    // 빈칸뿐인 칸 — 바로 앞 칸의 이름표로 알아본다.
-    if (REASON_LABEL_RE.test(ctx.label)) pieces[0].role = 'reason';
+    // 빈칸뿐인 칸 — 바로 앞 칸의 이름표 또는 직전 칸이 넘긴 역할로 알아본다.
+    const condolence = CONDOLENCE_ROWS.find(([pattern]) => pattern.test(ctx.label));
+    if (ctx.markNext) pieces[0].role = `mark:${ctx.markNext}`;
+    else if (condolence) pieces[0].role = `mark:condolence:${condolence[1]}`;
+    else if (ctx.part === 'guardian' && ctx.label === '학생') pieces[0].role = 'studentName';
+    else if (ctx.part === 'guardian' && ctx.label === '질병') {
+      pieces[0].role = 'reasonIllness';
+      nextMark = 'absenceType:illness';
+    } else if (REASON_LABEL_RE.test(ctx.label)) pieces[0].role = 'reason';
     else if (ctx.part === 'guardian' && /증명서류$/.test(ctx.label)) pieces[0].role = 'evidenceFree';
   } else {
     pieces.forEach((piece, index) => {
       const text = squeeze(piece.text ?? '');
+      // 출석 인정 사유(기록) 칸 — 안내문 아랫줄에 사유를 적고, 다음 칸(해당란 ○ 표시)을 이어 준다.
+      if (index === 0 && /^※예:/.test(text)) {
+        nextMark = 'absenceType:excused';
+        if (v.absenceType === 'excused' && !v.condolence && cleanInput(v.reason)) {
+          piece.after = '<hp:p id="0" paraPrIDRef="7" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="11"/><hp:linesegarray><hp:lineseg textpos="0" vertpos="1000" vertsize="1100" textheight="1100" baseline="935" spacing="220" horzpos="0" horzsize="32184" flags="393216"/></hp:linesegarray></hp:p>';
+          piece.afterRole = 'reasonExcused';
+        } else {
+          piece.role = 'reasonExcusedHint';
+        }
+      }
+      // 기타 사유(기록) 칸 — 안내문 아래 빈 줄에 사유를 적고, 다음 칸(해당란 ○ 표시)을 이어 준다.
+      if (index === 0 && /^※부모/.test(text) && blank(index + 1)) {
+        nextMark = 'absenceType:other';
+        pieces[index + 1].role = 'reasonOther';
+      }
+      // 담임확인서 증빙서류 / 상담 확인 칸
+      if (ctx.part === 'teacher' && /^증빙서류:□병원서류/.test(text)) nextMark = 'teacherEvidenceCheck';
+      if (ctx.part === 'teacher' && /담임교사가학부모와전화또는대면상담을통해확인함/.test(text)) nextMark = 'confirmMethod:phone';
       // 담임의견(필요시 작성) 아래의 빈 줄
       if (/^담임의견/.test(text) && blank(index + 1)) pieces[index + 1].role = 'teacherOpinion';
       // 「학급담임」 이름표 아랫줄에 「(서명 또는 인)」이 따로 있다 — 이름은 이름표 옆이 아니라 서명 자리 앞에 적는다.
@@ -1133,13 +1310,16 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
       // 확인자(학생과의 관계) 아래의 빈 줄 — 고른 확인방법의 줄에만 적는다. 적을 줄이 없으면 한 줄 더한다.
       if (text === '확인자(학생과의관계)' && ctx.part === 'teacher' && ctx.confirmRow === confirmTargetRow(v)) {
         if (blank(index + 1)) pieces[index + 1].role = 'confirmPerson';
-        else if (index === pieces.length - 1 && cleanInput(v.confirmPerson)) piece.after = blankCopy(piece.xml) ?? '';
+        else if (index === pieces.length - 1 && cleanInput(v.confirmPerson)) {
+          piece.after = blankCopy(piece.xml) ?? '';
+          piece.afterRole = 'confirmPerson';
+        }
       }
     });
   }
   // 글을 적는 칸에 남아 있는 빈 줄은, 적을 글이 있으면 걷어 낸다 — 글이 두 줄이 되어도 칸이 늘어나지 않게.
   pieces.forEach((piece, index) => {
-    const value = piece.role === 'reason' || /^\s*\(병명 또는 사유\)\s*$/.test(piece.text ?? '') ? v.reason
+    const value = piece.role === 'reason' || piece.role === 'reasonIllness' || /^\s*\(병명 또는 사유\)\s*$/.test(piece.text ?? '') ? v.reason
       : piece.role === 'evidenceFree' ? v.evidenceOther : '';
     if (!cleanInput(value)) return;
     for (let next = index + 1; next < pieces.length && blank(next) && !pieces[next].role; next += 1) pieces[next].drop = true;
@@ -1151,7 +1331,7 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   for (const piece of pieces) {
     parts.push({ xml: cellXml.slice(pos, piece.start), role: null });
     if (!piece.drop) parts.push({ xml: piece.xml, role: piece.role, pr: piece.pr });
-    if (piece.after) parts.push({ xml: piece.after, role: 'confirmPerson' });
+    if (piece.after) parts.push({ xml: piece.after, role: piece.afterRole });
     pos = piece.start + piece.xml.length;
   }
   parts.push({ xml: cellXml.slice(pos), role: null });
@@ -1164,6 +1344,7 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   }).join('');
   ctx.role = '';
   ctx.rolePr = '';
+  ctx.markNext = nextMark;
   // 다음 칸이 이 칸을 이름표로 볼 수 있게 글자를 적어 둔다 (각주 안의 글은 뺀다).
   ctx.label = squeeze([...cellXml.replace(NOTE_RE, '').matchAll(/<hp:t>([\s\S]*?)<\/hp:t>/g)].map((m) => decodeXml(m[1].replace(/<[^>]+>/g, ''))).join(''));
   return out;
@@ -1206,7 +1387,7 @@ function fillBody(bodyXml: string, ctx: FillContext): string {
  */
 function leafAddresses(bodyXml: string): Array<SpotAddress | null> {
   const out: Array<SpotAddress | null> = [];
-  const token = /<hp:(footNote|endNote)\b[\s\S]*?<\/hp:\1>|<hp:tbl |<\/hp:tbl>|<hp:tc |<\/hp:tc>|<hp:p |<\/hp:p>/g;
+  const token = /<hp:(footNote|endNote|header|footer)\b[\s\S]*?<\/hp:\1>|<hp:tbl |<\/hp:tbl>|<hp:tc |<\/hp:tc>|<hp:p |<\/hp:p>/g;
   const tables: Array<{ ordinal: number; cell: number }> = [];
   const lists: Array<{ para: number }> = [{ para: -1 }];
   const paras: Array<{ leaf: boolean; address: SpotAddress | null }> = [];
@@ -1228,10 +1409,11 @@ function leafAddresses(bodyXml: string): Array<SpotAddress | null> {
     } else if (m[0] === '</hp:tc>') {
       lists.pop();
     } else if (m[0] === '<hp:p ') {
+      if (current) current.leaf = false;
       const list = lists[lists.length - 1];
       list.para += 1;
       const table = tables[tables.length - 1];
-      paras.push({ leaf: true, address: table ? { table: table.ordinal, cell: table.cell, para: list.para } : null });
+      paras.push({ leaf: true, address: table ? { table: table.ordinal, cell: table.cell, para: list.para } : { table: -1, cell: -1, para: list.para } });
     } else {
       const done = paras.pop();
       if (done?.leaf) out.push(done.address);
@@ -1276,10 +1458,73 @@ function topLevelParagraphs(bodyXml: string): string[] {
  * 표 위에 제목 문단이 있는 양식은 표가 든 문단의 높이만큼, 첫 칸의 내용이 칸보다 낮아 세로 가운데로
  * 내려와 있는 양식은 그만큼 더한다.
  */
-function paperOrigin(sectionXml: string): PaperOrigin | null {
+/**
+ * 바깥 표 없이 여러 표·문단으로 이어진 양식에서 「보호자 … (인)」 칸의 글 영역 시작 자리를 구한다.
+ */
+function cellPaperOrigin(sectionXml: string, styles: CharStyles): PaperOrigin | null {
+  const page = /<hp:pagePr [^>]*><hp:margin header="(\d+)" footer="\d+" gutter="\d+" left="(\d+)" right="\d+" top="(\d+)"/.exec(sectionXml);
+  const body = SECTION_RE.exec(sectionXml)?.[2] ?? '';
+  const holder = topLevelParagraphs(body).find((para) => para.includes('<hp:tbl ') && para.includes('보호자') && /\((?:서명 또는 )?인\)/.test(para));
+  const tableInfo = holder && /<hp:tbl [^>]*>(?:(?!<hp:tr>)[\s\S])*?<hp:sz width="(\d+)"[^>]*\/>[\s\S]*?<hp:outMargin left="(\d+)" right="(\d+)" top="(\d+)" bottom="\d+"/.exec(holder);
+  const line = holder && ownLineseg(holder);
+  if (!page || !holder || !tableInfo || !line) return null;
+  const paraPr = /paraPrIDRef="(\d+)"/.exec(holder)?.[1] ?? '0';
+  const align = styles.paraAlign(paraPr);
+  const totalW = Number(tableInfo[1]) + Number(tableInfo[2]) + Number(tableInfo[3]);
+  const lineW = Number(line[7]);
+  const alignX = align === 'RIGHT' ? Math.max(0, lineW - totalW) : align === 'CENTER' ? Math.max(0, Math.round((lineW - totalW) / 2)) : 0;
+  const tableLeft = Number(page[2]) + Number(line[6]) + alignX + Number(tableInfo[2]);
+  const tableTop = Number(page[3]) + Number(page[1]) + Number(line[1]) + Number(tableInfo[4]);
+
+  const cells = [...holder.matchAll(/<hp:tc [^>]*>[\s\S]*?<\/hp:tc>/g)].map((m) => m[0]);
+  const colWidths = new Map<number, number>();
+  const rowHeights = new Map<number, number>();
+  let targetCell: string | null = null;
+  let seenGuardian = false;
+  for (const cell of cells) {
+    const addr = /<hp:cellAddr colAddr="(\d+)" rowAddr="(\d+)"\/>/.exec(cell);
+    const sp = /<hp:cellSpan colSpan="(\d+)" rowSpan="(\d+)"\/>/.exec(cell);
+    const sz = /<hp:cellSz width="(\d+)" height="(\d+)"\/>/.exec(cell);
+    if (addr && sp && sz) {
+      const col = Number(addr[1]);
+      const row = Number(addr[2]);
+      if (Number(sp[1]) === 1 && !colWidths.has(col)) colWidths.set(col, Number(sz[1]));
+      if (Number(sp[2]) === 1 && !rowHeights.has(row)) rowHeights.set(row, Number(sz[2]));
+    }
+    const plain = [...cell.matchAll(/<hp:t>([\s\S]*?)<\/hp:t>/g)].map((m) => m[1]).join('').trim();
+    if (plain === '보호자') seenGuardian = true;
+    else if (seenGuardian && /\((?:서명 또는 )?인\)/.test(plain)) {
+      targetCell = cell;
+      break;
+    }
+  }
+  if (!targetCell) return null;
+  const tAddr = /<hp:cellAddr colAddr="(\d+)" rowAddr="(\d+)"\/>/.exec(targetCell);
+  const tSz = /<hp:cellSz width="(\d+)" height="(\d+)"\/>/.exec(targetCell);
+  const tMargin = /<hp:cellMargin left="(\d+)" right="\d+" top="(\d+)" bottom="(\d+)"\/>/.exec(targetCell);
+  const tVert = /<hp:subList [^>]*vertAlign="(\w+)"/.exec(targetCell)?.[1] ?? 'TOP';
+  const tLine = ownLineseg(targetCell);
+  if (!tAddr || !tSz || !tMargin) return null;
+  const targetCol = Number(tAddr[1]);
+  const targetRow = Number(tAddr[2]);
+  let cellX = 0;
+  for (let c = 0; c < targetCol; c += 1) cellX += colWidths.get(c) ?? 0;
+  let cellY = 0;
+  for (let r = 0; r < targetRow; r += 1) cellY += rowHeights.get(r) ?? 0;
+  let spare = 0;
+  if (tLine) spare = Math.max(0, Number(tSz[2]) - Number(tMargin[2]) - Number(tMargin[3]) - (Number(tLine[1]) + Number(tLine[2])));
+  const vertOffset = tVert === 'TOP' ? 0 : tVert === 'BOTTOM' ? spare : Math.round(spare / 2);
+  return {
+    left: tableLeft + cellX + Number(tMargin[1]),
+    top: tableTop + cellY + Number(tMargin[2]) + vertOffset,
+  };
+}
+
+function paperOrigin(sectionXml: string, styles: CharStyles): PaperOrigin | null {
   const page = /<hp:pagePr [^>]*><hp:margin header="(\d+)" footer="\d+" gutter="\d+" left="(\d+)" right="\d+" top="(\d+)"/.exec(sectionXml);
   const body = SECTION_RE.exec(sectionXml)?.[2] ?? '';
   const holder = topLevelParagraphs(body).find((para) => para.includes('<hp:tbl '));
+  if (holder && !holder.includes('학교장')) return cellPaperOrigin(sectionXml, styles);
   const table = holder && /<hp:tbl [^>]*>(?:(?!<hp:tr>)[\s\S])*?<hp:outMargin left="\d+" right="\d+" top="(\d+)" bottom="\d+"\/><hp:inMargin left="(\d+)" right="\d+" top="(\d+)" bottom="(\d+)"/.exec(holder);
   if (!page || !holder || !table) return null;
   // 첫 칸: 내용의 높이와 칸 높이를 견줘 남는 높이를 구한다 (세로 맞춤에 따라 그 절반 또는 전부만큼 내려와 있다).
@@ -1405,6 +1650,7 @@ const SEG_INDENT = 0x100000;
  */
 function linesegXml(parsed: ParsedPara, ctx: FillContext): string {
   const { para } = parsed;
+  if (para.preserveLineseg && parsed.lineseg) return parsed.lineseg;
   const first = LINESEG_RE.exec(parsed.lineseg);
   if (!first) return '';
   const [raw, vertpos, vertsize, textheight, baseline, spacing, horzpos, horzsize, flags] = first;
@@ -1541,6 +1787,26 @@ const SECTION_RE = /^([\s\S]*?<hs:sec [^>]*>)([\s\S]*)(<\/hs:sec>\s*)$/;
 const SEC_PR_RUN_RE = /<hp:run charPrIDRef="\d+"><hp:secPr[\s\S]*?<\/hp:secPr>(?:<hp:ctrl><hp:colPr[^>]*\/><\/hp:ctrl>)?<\/hp:run>/;
 
 /**
+ * 미리보기·웹 인쇄 엔진(@rhwp/core)용 보정:
+ * 문단 너비 기준(`widthRelTo="PARA"`) 가로선 사각형의 `width` 를 실제 크기(`curSz`)와 `ABSOLUTE` 로 맞추고,
+ * 두께 0 인 점선 문단띠가 화면에 또렷이 보이도록 선 두께와 채우기를 보정한다. (파일 저장용 XML 은 건드리지 않는다.)
+ */
+function fixPreviewDividers(xml: string): string {
+  return xml.replace(/<hp:rect [\s\S]*?<\/hp:rect>/g, (rect) => {
+    if (!rect.includes('widthRelTo="PARA"')) return rect;
+    const cur = /<hp:curSz width="(\d+)" height="(\d+)"\s*\/>/.exec(rect);
+    if (!cur) return rect;
+    let out = rect.replace(/<hp:sz width="\d+" widthRelTo="PARA"/, `<hp:sz width="${cur[1]}" widthRelTo="ABSOLUTE"`);
+    if (Number(cur[2]) <= 100) {
+      out = out
+        .replace(/(<hp:lineShape [^>]*?)width="0"([^>]*style="DASH")/, '$1width="80"$2')
+        .replace(/<hc:winBrush faceColor="#000000"/, '<hc:winBrush faceColor="none"');
+    }
+    return out;
+  });
+}
+
+/**
  * 양식에 값을 채운 본문·머리 XML 을 만든다. 신고서가 여러 장이면 한 장씩 쪽을 나눠 이어 붙인다.
  */
 export function fillAbsenceReport(
@@ -1554,7 +1820,7 @@ export function fillAbsenceReport(
   const shrunk: FieldNote[] = [];
   const overflow: FieldNote[] = [];
   const list = records.length > 0 ? records : [emptyValues()];
-  const origin = paperOrigin(sectionXml);
+  const origin = paperOrigin(sectionXml, styles);
   const images: FillImage[] = [];
   const spots: FillSpot[] = [];
   let unplacedSign = false;
@@ -1562,10 +1828,11 @@ export function fillAbsenceReport(
     const ctx: FillContext = {
       values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 }, origin, images, picture: '',
       record: index, spots, spotParas: 0,
-      part: 'guardian', lastField: '', label: '', confirmRow: '', role: '', rolePr: '', leaf: 0,
+      part: 'guardian', lastField: '', label: '', confirmRow: '', role: '', rolePr: '', markNext: '', leaf: 0,
     };
     const firstSpot = spots.length;
     let filled = fillBody(body, ctx);
+    if (mode === 'preview') filled = fixPreviewDividers(filled);
     // 자리마다 문단의 주소를 붙인다 — 걷어 내거나 더한 문단까지 반영된, 채운 뒤의 본문에서 센다.
     const addresses = leafAddresses(filled);
     for (let i = firstSpot; i < spots.length; i += 1) spots[i].at = addresses[spots[i].leaf] ?? null;

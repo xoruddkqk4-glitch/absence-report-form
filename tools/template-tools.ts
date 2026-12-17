@@ -106,15 +106,27 @@ function pickRange(paras: string[], options: PrepareOptions): [number, number] |
     return [from, options.to ?? paras.length - 1];
   }
   const table = paras.findIndex(isReportTable);
-  if (table < 0) return null;
-  // 위로: 같은 쪽에서 표 위에 놓인 제목 문단까지.
-  let from = table;
-  while (from > 0 && !startsPage(paras[from]) && !hasTable(paras[from - 1]) && vertPos(paras[from - 1]) < vertPos(paras[from])) from -= 1;
-  // 아래로: 같은 쪽에서 표 아래에 놓인 안내문까지 (다음 표가 나오거나 쪽이 바뀌면 멈춘다).
-  let to = table;
-  while (to + 1 < paras.length && !startsPage(paras[to + 1]) && !hasTable(paras[to + 1]) && vertPos(paras[to + 1]) > vertPos(paras[to])) to += 1;
-  // 끝의 빈 문단은 뺀다 — 쪽 끝에 남아 다음 쪽으로 밀리는 일이 없게.
-  while (to > table && ownText(paras[to]) === '') to -= 1;
+  if (table >= 0) {
+    // 위로: 같은 쪽에서 표 위에 놓인 제목 문단까지.
+    let from = table;
+    while (from > 0 && !startsPage(paras[from]) && !hasTable(paras[from - 1]) && vertPos(paras[from - 1]) < vertPos(paras[from])) from -= 1;
+    // 아래로: 같은 쪽에서 표 아래에 놓인 안내문까지 (다음 표가 나오거나 쪽이 바뀌면 멈춘다).
+    let to = table;
+    while (to + 1 < paras.length && !startsPage(paras[to + 1]) && !hasTable(paras[to + 1]) && vertPos(paras[to + 1]) > vertPos(paras[to])) to += 1;
+    // 끝의 빈 문단은 뺀다 — 쪽 끝에 남아 다음 쪽으로 밀리는 일이 없게.
+    while (to > table && ownText(paras[to]) === '') to -= 1;
+    return [from, to];
+  }
+  // 바깥 표 하나로 감싸지 않고 여러 표·문단으로 이어진 양식
+  const schoolIdx = paras.findIndex((p) => /학교장귀하/.test(textOf(p).replace(/\s+/g, '')));
+  if (schoolIdx < 0) return null;
+  let from = schoolIdx;
+  while (from > 0 && !startsPage(paras[from])) from -= 1;
+  let to = schoolIdx;
+  while (to + 1 < paras.length && !startsPage(paras[to + 1])) to += 1;
+  while (to > schoolIdx && ownText(paras[to]) === '') to -= 1;
+  const combined = textOf(paras.slice(from, to + 1).join('')).replace(/\s+/g, '');
+  if (!combined.includes('결석신고서') || !combined.includes('보호자')) return null;
   return [from, to];
 }
 

@@ -7,6 +7,6 @@
  * 둘 다 비워 두면 「보호자 서명 받기」 기능이 꺼진다 (나머지는 그대로 쓸 수 있다).
  */
 export const firebaseConfig = {
-  projectId: 'absence-sign-gcmjwh',
-  apiKey: 'AIzaSyBgHy2I4GguDaMC1Vshp75luPKxivkE4rc',
+  projectId: '',
+  apiKey: '',
 };

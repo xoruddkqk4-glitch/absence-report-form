@@ -121,6 +121,10 @@ const spotEngine = (doc) => ({
   getCellParagraphLengthByPath: (sec, para, path) => doc.getCellParagraphLengthByPath(sec, para, path),
   getTextInCellByPath: (sec, para, path, offset, count) => doc.getTextInCellByPath(sec, para, path, offset, count),
   getCursorRectByPath: (sec, para, path, offset) => JSON.parse(doc.getCursorRectByPath(sec, para, path, offset)),
+  getParagraphCount: (sec) => doc.getParagraphCount(sec),
+  getParagraphLength: (sec, para) => doc.getParagraphLength(sec, para),
+  getTextRange: (sec, para, offset, count) => doc.getTextRange(sec, para, offset, count),
+  getCursorRect: (sec, para, offset) => JSON.parse(doc.getCursorRect(sec, para, offset)),
 });
 
 test('미리보기에서 눌러 고칠 자리를 모두 쪽 안에서 찾는다 — 채운 양식 · 빈 양식 · 여러 장의 마지막 장', () => {

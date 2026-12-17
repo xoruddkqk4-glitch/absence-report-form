@@ -38,10 +38,12 @@ export function openTemplate(bytes: Uint8Array): AbsenceTemplate {
   const headerXml = bytesToText(find(HEADER_PATH).data);
   const { spots } = fillAbsenceReport(sectionXml, headerXml, [emptyValues()], 'file');
   const school = spots.findIndex((spot) => spot.key === 'schoolName');
+  const guardianKeys = new Set(spots.slice(0, school < 0 ? spots.length : school + 1).map((spot) => spot.key));
+  if (spots.some((spot) => spot.key === 'submitDate')) guardianKeys.add('submitDate');
   return {
     entries, sectionXml, headerXml, schoolName: templateSchoolName(sectionXml), spots,
     keys: new Set(spots.map((spot) => spot.key)),
-    guardianKeys: new Set(spots.slice(0, school < 0 ? spots.length : school + 1).map((spot) => spot.key)),
+    guardianKeys,
   };
 }
 

@@ -19,9 +19,11 @@ export const SCHOOLS: readonly School[] = [
   { id: 'ayajin-es', name: '아야진초등학교' },
   { id: 'inheung-es', name: '인흥초등학교' },
   { id: 'cheonjin-es', name: '천진초등학교' },
+  { id: 'hongik-ghs', name: '홍익대학교사범대학부속여자고등학교' },
 ];
 
-export const DEFAULT_SCHOOL = 'ganseong-es';
+export const DEFAULT_SCHOOL = 'hongik-ghs';
+export const SINGLE_SCHOOL_MODE = true;
 
 export function findSchool(id: unknown): School | null {
   return SCHOOLS.find((school) => school.id === id) ?? null;

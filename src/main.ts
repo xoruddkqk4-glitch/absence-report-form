@@ -20,7 +20,7 @@ import { setupParentPanel, type ParentPanel } from './parent-panel.ts';
 import { locateSpots } from './preview-spots.ts';
 import { setupPreviewEdit, type EditChoice, type EditSpec, type PreviewEdit, type SpotInfo } from './preview-edit.ts';
 import { parseSignLink, type SharedReport, type SignedRecord } from './sign-link.ts';
-import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts';
+import { DEFAULT_SCHOOL, SCHOOLS, SINGLE_SCHOOL_MODE, findSchool, templatePath } from './schools.ts';
 
 // ---------------------------------------------------------------------------
 // 누가 쓰는 화면인가
@@ -33,7 +33,7 @@ import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts'
  */
 const PARENT_MODE = new URLSearchParams(window.location.search).get('mode') === 'parent';
 document.documentElement.dataset.mode = PARENT_MODE ? 'parent' : 'teacher';
-if (PARENT_MODE) document.title = '결석신고서 작성 (학부모용)';
+if (PARENT_MODE) document.title = '홍대부여고 결석신고서 작성 (학부모용)';
 
 // ---------------------------------------------------------------------------
 // 화면 요소
@@ -60,13 +60,13 @@ const schoolSavedEl = document.getElementById('school-saved') as HTMLElement;
 // 폼 ↔ 값
 
 const TEXT_FIELDS = [
-  'grade', 'classNo', 'number', 'studentName', 'startDate', 'endDate', 'days', 'reason', 'evidenceOther',
+  'grade', 'classNo', 'number', 'studentName', 'startDate', 'endDate', 'startPeriod', 'endPeriod', 'days', 'reason', 'evidenceOther',
   'submitDate', 'guardianName', 'schoolName', 'teacherEvidenceOther', 'confirmOther', 'confirmDate',
   'confirmHour', 'confirmPerson', 'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion',
   // 받은 보호자 서명 그림 — 화면에 보이지 않는 칸에 둔다 (sign-panel.ts 가 넣고 뺀다).
   'guardianSign',
 ] as const;
-const RADIO_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
+const RADIO_FIELDS = ['timing', 'attendanceKind', 'condolence', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
 const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as const;
 
 /** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. 학부모용 화면에서는 아이와 보호자의 이름도 남긴다. */
@@ -134,13 +134,14 @@ const hasStudent = (values: AbsenceValues): boolean => Boolean(values.studentNam
 
 /** 칸 이름 → 그 칸이 양식에 있는지 알려 주는 자리 이름. 여기 없는 칸은 어느 양식에나 있다. */
 const FIELD_NEEDS: Record<string, string> = {
-  classNo: 'classNo', evidenceDoctor: 'evidenceDoctor', evidencePharmacy: 'evidencePharmacy', evidenceNone: 'evidenceNone',
+  classNo: 'classNo', startPeriod: 'startPeriod', endPeriod: 'endPeriod',
+  evidenceDoctor: 'evidenceDoctor', evidencePharmacy: 'evidencePharmacy', evidenceNone: 'evidenceNone',
   evidenceOther: 'evidenceOther', teacherEvidenceOther: 'teacherEvidenceOther', confirmOther: 'confirmMethod:other',
   confirmDate: 'confirmDate', confirmHour: 'confirmHour', confirmPerson: 'confirmPerson',
-  issueDate: 'issueDate', issuer: 'issuer', teacherOpinion: 'teacherOpinion',
+  issueDate: 'issueDate', issuer: 'issuer', teacherDate: 'teacherDate', teacherOpinion: 'teacherOpinion',
 };
 /** 고르는 칸 — 「이름:값」 자리가 양식에 있어야 그 값을 쓸 수 있다. */
-const CHOICE_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod'] as const;
+const CHOICE_FIELDS = ['timing', 'attendanceKind', 'condolence', 'disposal', 'absenceType', 'confirmMethod'] as const;
 
 /** 지금 양식에 그 자리가 있는지. 양식을 아직 못 받았으면 있다고 본다. */
 function formHas(key: string): boolean {
@@ -225,8 +226,15 @@ function applyTemplateFeatures(): void {
   const pharmacy = document.getElementById('teacher-evidence-pharmacy-label');
   if (pharmacy) pharmacy.textContent = wordList ? '처방전' : '처방전 · 약봉투';
 
-  // 확인방법 「기타」: 한 줄에 몰린 양식은 괄호가 좁아 몇 글자만 들어간다.
+  // 확인방법 「전화 연락」 이름표 · 「기타」 길이
+  const phoneLabel = document.getElementById('confirm-method-phone-label');
+  if (phoneLabel) {
+    phoneLabel.textContent = formHas('confirmMethod:phone') && !formHas('confirmMethod:visit') && !formHas('confirmMethod:other')
+      ? '학부모와 전화·대면 상담 확인'
+      : '전화 연락';
+  }
   input('confirmOther').maxLength = onSameLine('confirmMethod:other', 'confirmMethod:phone') ? 6 : 30;
+  input('teacherEvidenceOther').maxLength = formHas('reasonExcused') ? 10 : 12;
 
   const school = findSchool(schoolId);
   const footer = document.getElementById('footer-form');
@@ -568,8 +576,28 @@ function setupChips(): void {
     if (!chip) return;
     const reason = input('reason');
     reason.value = reason.value.trim() === chip.dataset.reason ? '' : chip.dataset.reason ?? '';
+    if (reason.value && guardianPicksType() && !(radios('absenceType').find((el) => el.checked)?.value)) {
+      const illness = radios('absenceType').find((el) => el.value === 'illness');
+      if (illness) illness.checked = true;
+    }
     onFormChanged();
   });
+  for (const el of radios('absenceType')) {
+    el.addEventListener('change', () => {
+      if (el.checked && el.value !== 'excused') {
+        const none = radios('condolence').find((c) => c.value === '');
+        if (none) none.checked = true;
+      }
+    });
+  }
+  for (const el of radios('condolence')) {
+    el.addEventListener('change', () => {
+      if (el.checked && el.value !== '') {
+        const excused = radios('absenceType').find((a) => a.value === 'excused');
+        if (excused) excused.checked = true;
+      }
+    });
+  }
   for (const button of formEl.querySelectorAll<HTMLButtonElement>('[data-fill]')) {
     button.addEventListener('click', () => {
       input(button.dataset.fill!).value = button.dataset.value ?? '';
@@ -610,6 +638,26 @@ function syncConditionalFields(): void {
   const otherMethod = radios('confirmMethod').find((el) => el.checked)?.value === 'other';
   const label = formEl.querySelector<HTMLElement>('[data-confirm-other]');
   if (label) label.hidden = !otherMethod || !formHas('confirmMethod:other');
+
+  const absenceType = radios('absenceType').find((el) => el.checked)?.value ?? '';
+  const condolence = radios('condolence').find((el) => el.checked)?.value ?? '';
+  const condolenceGroup = document.getElementById('condolence-group');
+  if (condolenceGroup) condolenceGroup.hidden = !formHas('condolence:marriage') || absenceType !== 'excused';
+
+  const reasonHint = document.getElementById('reason-hint');
+  if (reasonHint) {
+    if (!formHas('reasonExcused')) {
+      reasonHint.hidden = true;
+    } else if (absenceType === '' && input('reason').value.trim()) {
+      reasonHint.textContent = '위 「결석종류」에서 질병·출석인정·기타 중 하나를 고르면 해당 칸에 들어갑니다.';
+      reasonHint.hidden = false;
+    } else if (absenceType === 'excused' && condolence !== '') {
+      reasonHint.textContent = '경조사 항목을 골랐습니다. 사유 칸을 따로 적지 않아도 됩니다.';
+      reasonHint.hidden = false;
+    } else {
+      reasonHint.hidden = true;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -826,6 +874,8 @@ const EDIT_GROUPS: Record<string, EditGroup> = {
     title: '결석 기간',
     fields: [
       { name: 'startDate', label: '시작일' }, { name: 'endDate', label: '종료일' },
+      { name: 'startPeriod', label: '시작 교시', unit: '교시', size: 'short' },
+      { name: 'endPeriod', label: '종료 교시', unit: '교시', size: 'short' },
       { name: 'days', label: '일수', unit: '일간', size: 'short' },
     ],
     note: () => periodNote,
@@ -890,8 +940,10 @@ const groupTitle = (group: EditGroup): string => (typeof group.title === 'functi
 /** 양식의 자리(채우기 코드가 붙인 이름) → 여는 입력 창과 처음 커서를 둘 칸. */
 const SPOT_EDITS: Record<string, [group: string, focus: string]> = {
   grade: ['student', 'grade'], classNo: ['student', 'classNo'], number: ['student', 'number'], studentName: ['student', 'studentName'],
-  startDate: ['period', 'startDate'], endDate: ['period', 'endDate'], days: ['period', 'days'],
-  reason: ['reason', 'reason'], evidenceOther: ['evidenceOther', 'evidenceOther'],
+  startDate: ['period', 'startDate'], endDate: ['period', 'endDate'],
+  startPeriod: ['period', 'startPeriod'], endPeriod: ['period', 'endPeriod'], days: ['period', 'days'],
+  reason: ['reason', 'reason'], reasonExcused: ['reason', 'reason'], reasonOther: ['reason', 'reason'],
+  evidenceOther: ['evidenceOther', 'evidenceOther'],
   submitDate: ['submitDate', 'submitDate'], guardianName: ['guardianName', 'guardianName'], schoolName: ['schoolName', 'schoolName'],
   teacherEvidenceOther: ['teacherEvidenceOther', 'teacherEvidenceOther'],
   'confirmMethod:other': ['confirmOther', 'confirmOther'], confirmOther: ['confirmOther', 'confirmOther'],
@@ -952,6 +1004,14 @@ function activateSpot(key: string): EditSpec | null {
   if (control) {
     revealField(control);
     if (control.type === 'radio') {
+      if (key.startsWith('condolence:') && !control.checked) {
+        const excused = radios('absenceType').find((el) => el.value === 'excused');
+        if (excused && !excused.checked) excused.checked = true;
+      }
+      if (key.startsWith('absenceType:') && !control.checked) {
+        const none = radios('condolence').find((el) => el.value === '');
+        if (none) none.checked = true;
+      }
       // 고른 것을 다시 누르면 표시를 지운다. 「기타 ( )」는 적을 것이 있어 입력 창을 연다.
       if (!control.checked) pickRadio(control.name, control.value);
       else if (!edit) pickRadio(control.name, '');
@@ -963,14 +1023,29 @@ function activateSpot(key: string): EditSpec | null {
     }
   }
   if (!edit) return null;
+  if (key === 'reason' && formHas('reasonExcused')) {
+    pickRadio('condolence', '');
+    pickRadio('absenceType', 'illness');
+  } else if (key === 'reasonExcused') {
+    pickRadio('condolence', '');
+    pickRadio('absenceType', 'excused');
+  } else if (key === 'reasonOther') {
+    pickRadio('condolence', '');
+    pickRadio('absenceType', 'other');
+  }
   const group = EDIT_GROUPS[edit[0]];
   revealField(input(edit[1]));
+  const visibleFields = group.fields.filter((field) => {
+    if (field.name === 'days') return formHas('days');
+    const need = FIELD_NEEDS[field.name];
+    return need ? formHas(need) : true;
+  });
   return {
     title: groupTitle(group),
     focus: edit[1],
     note: group.note,
     choices: group.choices,
-    fields: group.fields.map((field) => {
+    fields: visibleFields.map((field) => {
       const source = input(field.name);
       return { ...field, source, step: source.type === 'date' ? (days: number) => stepDate(field.name, days) : undefined };
     }),
@@ -1232,7 +1307,7 @@ function parentPageUrl(): string {
   url.hash = '';
   url.search = '';
   url.searchParams.set('mode', 'parent');
-  url.searchParams.set('school', schoolId);
+  if (!SINGLE_SCHOOL_MODE || schoolId !== DEFAULT_SCHOOL) url.searchParams.set('school', schoolId);
   return url.href;
 }
 
@@ -1320,7 +1395,9 @@ async function openSchool(id: string, bytes: Uint8Array, rename: boolean): Promi
     : '이 브라우저는 저장소를 쓸 수 없어(비공개 창 등) 고른 학교를 기억하지 못합니다. 다음에 열 때 다시 골라 주세요.';
   schoolSavedEl.classList.toggle('is-unsaved', !saved);
   const name = opened.schoolName || findSchool(id)?.name || '';
-  if (rename || !input('schoolName').value.trim()) input('schoolName').value = name;
+  const currentSchoolName = input('schoolName').value.trim();
+  const staleOtherSchool = SINGLE_SCHOOL_MODE && SCHOOLS.some((s) => s.id !== id && s.name === currentSchoolName);
+  if (rename || !currentSchoolName || staleOtherSchool) input('schoolName').value = name;
   // 「√표를 합니다」라고 적힌 양식은 표시 기호도 √ 로 맞춘다 (설정 탭에서 바꿀 수 있다).
   if (rename) {
     const mark = opened.sectionXml.includes('√표') ? '√' : DEFAULT_MARK;
@@ -1382,8 +1459,8 @@ function restoreDraft(): void {
 async function initialize(): Promise<void> {
   setStatus('양식을 불러오는 중...', false, true);
   registerFontFaces();
-  // 처음 쓸 학교: 주소의 ?school= → 지난번에 고른 학교 → 기본 학교.
-  const remembered = findSchool(loadJson<string>(SCHOOL_KEY))?.id ?? null;
+  // 처음 쓸 학교: 주소의 ?school= → (단일 학교 모드가 아니면) 지난번에 고른 학교 → 기본 학교.
+  const remembered = SINGLE_SCHOOL_MODE ? null : (findSchool(loadJson<string>(SCHOOL_KEY))?.id ?? null);
   const asked = askedSchool();
   schoolId = asked ?? remembered ?? DEFAULT_SCHOOL;
   setupSchoolSelect();

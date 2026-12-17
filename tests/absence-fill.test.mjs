@@ -41,8 +41,8 @@ test('날짜 나누기', () => {
 test('양식의 모든 칸을 찾는다', () => {
   const result = fill(sampleValues());
   assert.deepEqual(result.missing, []);
-  // 간성초 양식에는 「증명서류 없음」「담임의견」 칸만 없다.
-  assert.deepEqual(Object.keys(FIELD_LABELS).filter((key) => !result.fields.includes(key)), ['evidenceNone', 'teacherOpinion']);
+  // 간성초 양식에는 「출결 종류」「증명서류 없음」「담임의견」 칸만 없다.
+  assert.deepEqual(Object.keys(FIELD_LABELS).filter((key) => !result.fields.includes(key)), ['attendanceKind', 'evidenceNone', 'teacherOpinion']);
   assert.equal(templateSchoolName(template.sectionXml), '간성초등학교');
 });
 

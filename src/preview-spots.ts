@@ -40,6 +40,10 @@ export interface SpotEngine {
   getCellParagraphLengthByPath(sec: number, parentPara: number, pathJson: string): number;
   getTextInCellByPath(sec: number, parentPara: number, pathJson: string, charOffset: number, count: number): string;
   getCursorRectByPath(sec: number, parentPara: number, pathJson: string, charOffset: number): unknown;
+  getParagraphCount?(sec: number): number;
+  getParagraphLength?(sec: number, para: number): number;
+  getTextRange?(sec: number, para: number, charOffset: number, count: number): string;
+  getCursorRect?(sec: number, para: number, charOffset: number): unknown;
 }
 
 /** 쪽 위의 네모 (쪽의 왼쪽 위에서 잰 px, 100% 크기 기준) */
@@ -53,7 +57,7 @@ export interface SpotRegion {
 }
 
 /** 칸 전체를 누르는 자리로 삼는 것 (글이 짧아도 넓게 누를 수 있게) */
-const CELL_WIDE = new Set(['reason']);
+const CELL_WIDE = new Set(['reason', 'reasonExcused', 'reasonOther']);
 /** 칸의 너비만큼 한 줄을 통째로 누르는 자리로 삼는 것 (아직 비어 있는 줄도 이렇게 한다) */
 const ROW_WIDE = new Set(['evidenceDoctor', 'evidencePharmacy', 'evidenceOther', 'evidenceNone', 'teacherOpinion']);
 const PAD_X = 3;
@@ -82,7 +86,7 @@ function mapOffset(from: string, to: string, offset: number): number {
  */
 const charCount = (text: string, offset: number): number => Array.from(text.slice(0, offset)).length;
 
-interface EnginePara { sec: number; parent: number; path: string; nested: boolean; text: string }
+interface EnginePara { sec: number; parent: number; path: string; nested: boolean; topLevel?: boolean; text: string }
 
 interface RecordTables {
   sec: number;
@@ -103,7 +107,7 @@ function compareOrder(a: number[], b: number[]): number {
   return a.length - b.length;
 }
 
-/** 그 신고서(record 번째 바깥 표)와 그 안에 든 표를 엔진에서 읽는다. */
+/** 그 신고서(record 번째 바깥 표, 또는 record 번째 쪽의 표들)를 엔진에서 읽는다. */
 function readTables(engine: SpotEngine, record: number): RecordTables | null {
   const tables: LayoutControl[] = [];
   const seen = new Set<string>();
@@ -119,15 +123,46 @@ function readTables(engine: SpotEngine, record: number): RecordTables | null {
   }
   const outers = tables
     .filter((table) => !table.cellPath?.length)
-    .sort((a, b) => (a.secIdx ?? 0) - (b.secIdx ?? 0) || a.paraIdx! - b.paraIdx!);
-  const outer = outers[record];
-  if (!outer) return null;
-  const sec = outer.secIdx ?? 0;
-  const parent = outer.paraIdx!;
-  const inner = tables
-    .filter((table) => table.cellPath?.length && (table.secIdx ?? 0) === sec && table.parentParaIdx === parent)
-    .sort((a, b) => compareOrder(documentOrder(a), documentOrder(b)));
-  return { sec, parent, tables: [outer, ...inner] };
+    .sort((a, b) => (a.secIdx ?? 0) - (b.secIdx ?? 0) || a.paraIdx! - b.paraIdx! || a.controlIdx! - b.controlIdx!);
+  if (outers.length === engine.pageCount) {
+    const outer = outers[record];
+    if (!outer) return null;
+    const sec = outer.secIdx ?? 0;
+    const parent = outer.paraIdx!;
+    const inner = tables
+      .filter((table) => table.cellPath?.length && (table.secIdx ?? 0) === sec && table.parentParaIdx === parent)
+      .sort((a, b) => compareOrder(documentOrder(a), documentOrder(b)));
+    return { sec, parent, tables: [outer, ...inner] };
+  }
+  // 바깥 표 없이 여러 표가 놓인 양식 — 해당 쪽에 그려진 본문 표들을 문서 순서로 모은다 (머리말·꼬리말 표는 뺀다).
+  const pageTables: LayoutControl[] = [];
+  const pageSeen = new Set<string>();
+  if (record >= 0 && record < engine.pageCount) {
+    for (const item of engine.getPageControlLayout(record).controls as LayoutControl[]) {
+      if (item.type !== 'table' || item.controlIdx === undefined || item.paraIdx === undefined) continue;
+      const id = JSON.stringify([item.secIdx, item.parentParaIdx ?? item.paraIdx, item.cellPath ?? [], item.controlIdx]);
+      if (pageSeen.has(id)) continue;
+      pageSeen.add(id);
+      const sec = item.secIdx ?? 0;
+      const parent = item.parentParaIdx ?? item.paraIdx;
+      const firstCell = item.cells?.[0]?.cellIdx ?? 0;
+      const probe = JSON.stringify([...(item.cellPath ?? []), { controlIndex: item.controlIdx, cellIndex: firstCell, cellParaIndex: 0 }]);
+      try {
+        engine.getCellParagraphCountByPath(sec, parent, probe);
+        pageTables.push(item);
+      } catch {
+        // 머리말·꼬리말에 든 표는 본문 문단의 컨트롤이 아니므로 건너뛴다.
+      }
+    }
+  }
+  if (pageTables.length === 0) return null;
+  pageTables.sort((a, b) =>
+    (a.secIdx ?? 0) - (b.secIdx ?? 0)
+    || (a.parentParaIdx ?? a.paraIdx!) - (b.parentParaIdx ?? b.paraIdx!)
+    || a.controlIdx! - b.controlIdx!
+    || compareOrder(documentOrder(a), documentOrder(b)));
+  const first = pageTables[0];
+  return { sec: first.secIdx ?? 0, parent: first.parentParaIdx ?? first.paraIdx!, tables: pageTables };
 }
 
 /** 주소(몇째 표 · 몇째 칸 · 몇째 문단)의 문단을 엔진에서 읽는다. 빈 문단도 읽는다. */
@@ -135,31 +170,71 @@ function readAt(engine: SpotEngine, found: RecordTables, at: SpotAddress): Engin
   const table = found.tables[at.table];
   const cells = [...(table?.cells ?? [])].map((cell) => cell.cellIdx).sort((a, b) => a - b);
   if (!table || cells[at.cell] === undefined) return null;
+  const sec = table.secIdx ?? found.sec;
+  const parent = table.parentParaIdx ?? table.paraIdx ?? found.parent;
   const base = table.cellPath ?? [];
   const path = JSON.stringify([...base, { controlIndex: table.controlIdx!, cellIndex: cells[at.cell], cellParaIndex: at.para }]);
   try {
-    if (at.para >= engine.getCellParagraphCountByPath(found.sec, found.parent, path)) return null;
-    const length = engine.getCellParagraphLengthByPath(found.sec, found.parent, path);
-    const text = length > 0 ? engine.getTextInCellByPath(found.sec, found.parent, path, 0, length) : '';
-    return { sec: found.sec, parent: found.parent, path, nested: base.length > 0, text };
+    if (at.para >= engine.getCellParagraphCountByPath(sec, parent, path)) return null;
+    const length = engine.getCellParagraphLengthByPath(sec, parent, path);
+    const text = length > 0 ? engine.getTextInCellByPath(sec, parent, path, 0, length) : '';
+    return { sec, parent, path, nested: base.length > 0, text };
   } catch {
     return null;
   }
+}
+
+const usedKey = (para: Pick<EnginePara, 'sec' | 'parent' | 'path'>): string => `${para.sec}:${para.parent}:${para.path}`;
+
+/** 표 밖(최상위 문단)의 문단을 엔진에서 읽는다. */
+function readTopAt(
+  engine: SpotEngine, sec: number, topParaIdx: number, record: number, wanted: string, used: Set<string>,
+): EnginePara | null {
+  if (!engine.getParagraphCount || !engine.getParagraphLength || !engine.getTextRange || !engine.getCursorRect) return null;
+  try {
+    const total = engine.getParagraphCount(sec);
+    const perRecord = Math.floor(total / Math.max(1, engine.pageCount));
+    const readText = (paraIdx: number): string => {
+      const len = engine.getParagraphLength!(sec, paraIdx);
+      return len > 0 ? engine.getTextRange!(sec, paraIdx, 0, len) : '';
+    };
+    const guess = record * perRecord + topParaIdx;
+    if (guess >= 0 && guess < total) {
+      const path = `top:${guess}`;
+      const text = readText(guess);
+      if (!used.has(usedKey({ sec, parent: guess, path })) && squeeze(text) === wanted) {
+        return { sec, parent: guess, path, nested: false, topLevel: true, text };
+      }
+    }
+    for (let p = 0; p < total; p += 1) {
+      const path = `top:${p}`;
+      if (used.has(usedKey({ sec, parent: p, path }))) continue;
+      const text = readText(p);
+      if (squeeze(text) !== wanted) continue;
+      const rect = engine.getCursorRect(sec, p, 0) as CursorRect;
+      if (rect.pageIndex === record) return { sec, parent: p, path, nested: false, topLevel: true, text };
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /** 그 신고서의 글이 든 문단을 모두 읽는다 — 주소로 못 찾은 자리를 글자로 찾을 때 쓴다. */
 function readParagraphs(engine: SpotEngine, found: RecordTables): EnginePara[] {
   const paragraphs: EnginePara[] = [];
   for (const table of found.tables) {
+    const sec = table.secIdx ?? found.sec;
+    const parent = table.parentParaIdx ?? table.paraIdx ?? found.parent;
     const base = table.cellPath ?? [];
     for (const cell of table.cells ?? []) {
       const at = (cellParaIndex: number): string => JSON.stringify([...base, { controlIndex: table.controlIdx!, cellIndex: cell.cellIdx, cellParaIndex }]);
-      const count = engine.getCellParagraphCountByPath(found.sec, found.parent, at(0));
+      const count = engine.getCellParagraphCountByPath(sec, parent, at(0));
       for (let index = 0; index < count; index += 1) {
         const path = at(index);
-        const length = engine.getCellParagraphLengthByPath(found.sec, found.parent, path);
+        const length = engine.getCellParagraphLengthByPath(sec, parent, path);
         if (length <= 0) continue;
-        paragraphs.push({ sec: found.sec, parent: found.parent, path, nested: base.length > 0, text: engine.getTextInCellByPath(found.sec, found.parent, path, 0, length) });
+        paragraphs.push({ sec, parent, path, nested: base.length > 0, text: engine.getTextInCellByPath(sec, parent, path, 0, length) });
       }
     }
   }
@@ -173,7 +248,6 @@ export function locateSpots(engine: SpotEngine, spots: FillSpot[], record: numbe
   const mine = spots.filter((spot) => spot.record === record);
   if (mine.length === 0) return [];
   const tables = readTables(engine, record);
-  if (!tables) return [];
   let paragraphs: EnginePara[] | null = null;
   const used = new Set<string>();
   const byPara = new Map<number, EnginePara | null>();
@@ -183,22 +257,31 @@ export function locateSpots(engine: SpotEngine, spots: FillSpot[], record: numbe
     if (!byPara.has(spot.para)) {
       const wanted = squeeze(spot.text);
       // 채울 때 적어 둔 주소로 문단을 찾는다. 글자가 다르면(엔진이 표를 다르게 읽었으면) 같은 글자의 문단을 문서 순서대로 짝짓는다.
-      let found = spot.at ? readAt(engine, tables, spot.at) : null;
-      if (!found || squeeze(found.text) !== wanted || used.has(found.path)) {
-        paragraphs ??= readParagraphs(engine, tables);
-        found = wanted ? paragraphs.find((para) => !used.has(para.path) && squeeze(para.text) === wanted) ?? null : null;
+      let found: EnginePara | null = null;
+      if (spot.at?.table === -1) {
+        found = readTopAt(engine, tables?.sec ?? 0, spot.at.para, record, wanted, used);
+      } else if (tables) {
+        found = spot.at ? readAt(engine, tables, spot.at) : null;
+        if (!found || squeeze(found.text) !== wanted || used.has(usedKey(found))) {
+          paragraphs ??= readParagraphs(engine, tables);
+          found = wanted ? paragraphs.find((para) => !used.has(usedKey(para)) && squeeze(para.text) === wanted) ?? null : null;
+        }
       }
-      if (found) used.add(found.path);
+      if (found) used.add(usedKey(found));
       byPara.set(spot.para, found);
     }
     const para = byPara.get(spot.para);
     if (!para) continue;
     try {
-      const cursor = (offset: number): CursorRect =>
-        engine.getCursorRectByPath(para.sec, para.parent, para.path, charCount(para.text, mapOffset(spot.text, para.text, offset))) as CursorRect;
+      const cursor = (offset: number): CursorRect => {
+        const charPos = charCount(para.text, mapOffset(spot.text, para.text, offset));
+        return (para.topLevel
+          ? engine.getCursorRect!(para.sec, para.parent, charPos)
+          : engine.getCursorRectByPath(para.sec, para.parent, para.path, charPos)) as CursorRect;
+      };
       const from = cursor(spot.start);
       const to = cursor(spot.end);
-      const cell = para.nested ? from.cellBounds : undefined;
+      const cell = !para.topLevel && (para.nested || (from.cellBounds && from.cellBounds.h < 400)) ? from.cellBounds : undefined;
       let x = from.x;
       let y = from.y;
       let right = to.x;
