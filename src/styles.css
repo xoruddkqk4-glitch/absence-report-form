@@ -67,15 +67,17 @@ html, body {
   align-items: center;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid #4b5563;
+  border: 3px solid #84cc16;
   border-radius: 6px;
-  color: #f9fafb;
+  background: #ecff99;
+  color: #1a2e05;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
-.header-link:hover { background: #374151; }
+.header-link:hover { background: #dffb6e; border-color: #a3e635; }
 .header-link:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 
 /* ───────────── 본문 2단 ───────────── */
@@ -169,6 +171,18 @@ html, body {
 }
 .form-tabs button[aria-selected="true"] { background: #2563eb; color: #fff; font-weight: 700; }
 .form-tabs button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+/* 처음 방문한 교사가 명단 입력 위치를 바로 찾도록 「명단 · 설정」 탭을 강조한다. */
+html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"] {
+  border: 3px solid #65a30d;
+  background: #ecff99;
+  color: #1a2e05;
+  font-weight: 700;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
+  background: #dffb6e;
+  border-color: #4d7c0f;
+}
 
 .form-section-scroll {
   flex: 1;
