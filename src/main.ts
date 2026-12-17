@@ -626,6 +626,13 @@ function closeReasonEditor(): void {
   if (editorInput) editorInput.value = '';
 }
 
+function applyCategoryDefaultReason(category: ReasonCategory): void {
+  const none = radios('condolence').find((c) => c.value === '');
+  if (none) none.checked = true;
+  input('reason').value = reasonPresets[category][0] ?? '';
+  closeReasonEditor();
+}
+
 function openReasonEditor(index: number | null, initialValue = ''): void {
   reasonEditingIndex = index;
   const editor = document.getElementById('reason-editor');
@@ -804,6 +811,10 @@ function setupChips(): void {
   });
 
   for (const el of radios('absenceType')) {
+    el.addEventListener('input', (event) => {
+      if (!event.isTrusted || !el.checked) return;
+      applyCategoryDefaultReason(categoryOf(el.value));
+    });
     el.addEventListener('change', () => {
       if (el.checked && el.value !== 'excused') {
         const none = radios('condolence').find((c) => c.value === '');
@@ -813,11 +824,26 @@ function setupChips(): void {
       renderRecents();
     });
   }
+  const absenceTypeGroup = document.querySelector<HTMLElement>('#absence-type-fieldset [role="radiogroup"]');
+  absenceTypeGroup?.addEventListener('pointerdown', (event) => {
+    const radio = (event.target as HTMLElement).closest<HTMLLabelElement>('label')?.querySelector<HTMLInputElement>('input[name="absenceType"]');
+    if (radio) radio.dataset.wasChecked = radio.checked ? '1' : '';
+  });
+  absenceTypeGroup?.addEventListener('click', (event) => {
+    const radio = (event.target as HTMLElement).closest<HTMLLabelElement>('label')?.querySelector<HTMLInputElement>('input[name="absenceType"]');
+    if (!radio || event.target !== radio) return;
+    if (radio.dataset.wasChecked === '1') {
+      radio.dataset.wasChecked = '';
+      applyCategoryDefaultReason(categoryOf(radio.value));
+      onFormChanged();
+    }
+  });
   for (const el of radios('condolence')) {
     el.addEventListener('change', () => {
       if (el.checked && el.value !== '') {
         const excused = radios('absenceType').find((a) => a.value === 'excused');
         if (excused) excused.checked = true;
+        input('reason').value = '';
       }
     });
   }
@@ -1254,10 +1280,10 @@ function activateSpot(key: string): EditSpec | null {
       if (key.startsWith('condolence:') && !control.checked) {
         const excused = radios('absenceType').find((el) => el.value === 'excused');
         if (excused && !excused.checked) excused.checked = true;
+        input('reason').value = '';
       }
       if (key.startsWith('absenceType:') && !control.checked) {
-        const none = radios('condolence').find((el) => el.value === '');
-        if (none) none.checked = true;
+        applyCategoryDefaultReason(categoryOf(control.value));
       }
       // 고른 것을 다시 누르면 표시를 지운다. 「기타 ( )」는 적을 것이 있어 입력 창을 연다.
       if (!control.checked) pickRadio(control.name, control.value);
@@ -1270,15 +1296,14 @@ function activateSpot(key: string): EditSpec | null {
     }
   }
   if (!edit) return null;
-  if (key === 'reason' && formHas('reasonExcused')) {
+  if ((key === 'reason' && formHas('reasonExcused')) || key === 'reasonExcused' || key === 'reasonOther') {
+    const targetType = key === 'reasonExcused' ? 'excused' : key === 'reasonOther' ? 'other' : 'illness';
+    const currentType = radios('absenceType').find((el) => el.checked)?.value ?? '';
     pickRadio('condolence', '');
-    pickRadio('absenceType', 'illness');
-  } else if (key === 'reasonExcused') {
-    pickRadio('condolence', '');
-    pickRadio('absenceType', 'excused');
-  } else if (key === 'reasonOther') {
-    pickRadio('condolence', '');
-    pickRadio('absenceType', 'other');
+    if (currentType !== targetType) {
+      input('reason').value = reasonPresets[categoryOf(targetType)][0] ?? '';
+      pickRadio('absenceType', targetType);
+    }
   }
   const group = EDIT_GROUPS[edit[0]];
   revealField(input(edit[1]));
