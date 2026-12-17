@@ -116,6 +116,7 @@ function writeForm(values: AbsenceValues): void {
   }
   for (const name of CHECK_FIELDS) input(name).checked = Boolean(record[name]);
   const evidence = new Set(values.teacherEvidence ?? []);
+  if (evidence.has('병원서류') && evidence.has('경조사관련')) evidence.delete('경조사관련');
   for (const el of radios('teacherEvidence')) el.checked = evidence.has(el.value);
 }
 
@@ -885,14 +886,20 @@ function setupChips(): void {
       }
     });
   }
-  // 담임 확인 증빙서류: 「없음」은 다른 낱말과 함께 고르지 않는다.
+  // 담임 확인 증빙서류: 「없음」은 다른 낱말과 함께 고르지 않고, 「병원서류」와 「경조사관련」은 둘 중 하나만 고른다.
+  const exclusiveTeacherEvidence = (box: HTMLInputElement): void => {
+    if (!box.checked) return;
+    for (const other of radios('teacherEvidence')) {
+      if (other === box) continue;
+      const noneConflict = box.value === '없음' || other.value === '없음';
+      const pairConflict = (box.value === '병원서류' && other.value === '경조사관련')
+        || (box.value === '경조사관련' && other.value === '병원서류');
+      if (noneConflict || pairConflict) other.checked = false;
+    }
+  };
   for (const box of radios('teacherEvidence')) {
-    box.addEventListener('change', () => {
-      if (!box.checked) return;
-      for (const other of radios('teacherEvidence')) {
-        if (other !== box && (box.value === '없음' || other.value === '없음')) other.checked = false;
-      }
-    });
+    box.addEventListener('input', () => exclusiveTeacherEvidence(box));
+    box.addEventListener('change', () => exclusiveTeacherEvidence(box));
   }
   const confirmPhoneCheck = document.getElementById('confirm-method-phone-check') as HTMLInputElement | null;
   confirmPhoneCheck?.addEventListener('change', () => {
