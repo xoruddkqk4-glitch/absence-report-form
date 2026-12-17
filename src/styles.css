@@ -336,6 +336,21 @@ html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
 .condolence-group { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e5e7eb; }
 .condolence-group[hidden] { display: none; }
 .condolence-group__label { display: block; margin-bottom: 4px; font-size: 12px; color: #6b7280; }
+.condolence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.condolence-grid .chip {
+  justify-content: center;
+  text-align: center;
+  border-radius: 8px;
+  padding: 7px 8px;
+  font-size: 11.5px !important;
+  line-height: 1.35;
+  word-break: keep-all;
+}
 .form-two-columns--date-first { grid-template-columns: 1.35fr 1fr; }
 
 /* ───────────── 칩 (빠른 선택 · 고르기) ───────────── */

@@ -653,9 +653,9 @@ function renderRecents(): void {
     reasonField.placeholder = '예: 부모·가족 봉양, 가사 조력, 간병 등';
     reasonField.setAttribute('aria-label', '기타 사유(기록)');
   } else {
-    if (legend) legend.textContent = '결석내용 (병명 또는 사유)';
+    if (legend) legend.textContent = '사유(병명)';
     reasonField.placeholder = '예: 감기로 인한 병원 진료';
-    reasonField.setAttribute('aria-label', '결석내용');
+    reasonField.setAttribute('aria-label', '사유(병명)');
   }
 
   const editToggle = document.getElementById('btn-reason-edit');
@@ -821,6 +821,19 @@ function setupChips(): void {
       }
     });
   }
+  const condolenceGrid = document.getElementById('condolence-grid');
+  condolenceGrid?.addEventListener('pointerdown', (event) => {
+    const radio = (event.target as HTMLElement).closest<HTMLLabelElement>('label')?.querySelector<HTMLInputElement>('input[name="condolence"]');
+    if (radio) radio.dataset.wasChecked = radio.checked ? '1' : '';
+  });
+  condolenceGrid?.addEventListener('click', (event) => {
+    const radio = (event.target as HTMLElement).closest<HTMLLabelElement>('label')?.querySelector<HTMLInputElement>('input[name="condolence"]');
+    if (!radio || event.target !== radio) return;
+    if (radio.dataset.wasChecked === '1') {
+      radio.dataset.wasChecked = '';
+      pickRadio('condolence', '');
+    }
+  });
   for (const button of formEl.querySelectorAll<HTMLButtonElement>('[data-fill]')) {
     button.addEventListener('click', () => {
       input(button.dataset.fill!).value = button.dataset.value ?? '';
@@ -1115,8 +1128,8 @@ const EDIT_GROUPS: Record<string, EditGroup> = {
     choices: () => formButtons('[data-date-shortcut]'),
   },
   reason: {
-    title: '결석내용 (병명 또는 사유)',
-    fields: [{ name: 'reason', label: '결석내용', size: 'wide' }],
+    title: () => (currentReasonCategory() === 'illness' ? '사유(병명)' : '사유(기록)'),
+    fields: [{ name: 'reason', label: '사유', size: 'wide' }],
     choices: () => mirrorButtons(reasonChipsEl.querySelectorAll<HTMLButtonElement>('button[data-reason]')),
   },
   evidenceOther: {

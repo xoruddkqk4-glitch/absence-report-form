@@ -98,8 +98,8 @@
               </fieldset>
 
               <fieldset id="reason-fieldset">
-                <legend id="reason-legend">결석내용 (병명 또는 사유)</legend>
-                <input name="reason" type="text" maxlength="120" placeholder="예: 감기로 인한 병원 진료" aria-label="결석내용" />
+                <legend id="reason-legend">사유(병명)</legend>
+                <input name="reason" type="text" maxlength="120" placeholder="예: 감기로 인한 병원 진료" aria-label="사유(병명)" />
                 <div id="reason-chips" class="chips" aria-label="자주 쓰는 사유"></div>
                 <div id="reason-manage" class="reason-manage" data-teacher-only>
                   <button type="button" id="btn-reason-add" class="chip chip--tool">＋ 사유 추가</button>
@@ -195,8 +195,8 @@
                 </div>
                 <div id="condolence-group" class="condolence-group" data-needs="condolence:marriage" hidden>
                   <span class="condolence-group__label">경조사 (선택 시 해당란에 ○ 표시)</span>
-                  <div class="chips" role="radiogroup" aria-label="경조사">
-                    <label class="chip chip--option"><input type="radio" name="condolence" value="" checked /><span>사유 직접 기록</span></label>
+                  <input type="radio" name="condolence" value="" checked hidden />
+                  <div id="condolence-grid" class="condolence-grid" role="radiogroup" aria-label="경조사">
                     <label class="chip chip--option"><input type="radio" name="condolence" value="marriage" /><span>결혼·형제/자매/부/모 (1일)</span></label>
                     <label class="chip chip--option"><input type="radio" name="condolence" value="adoption" /><span>입양·본인 (20일)</span></label>
                     <label class="chip chip--option"><input type="radio" name="condolence" value="death_parent" /><span>사망·부모/조부모/외조부모 (5일)</span></label>
