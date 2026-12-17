@@ -241,3 +241,13 @@ npm run build
 - **검증 결과**:
   - `npx tsc --noEmit`: TypeScript 타입 오류 없이 통과
   - `node --test tests/roster.test.mjs`: 7개 단위 테스트 모두 통과 (0 실패)
+
+## [2026-12-17 17:19] 업데이트 이력 (Commit ID: 960599e)
+- **수정 내용**:
+  - `결석종류`에서 `표시 안 함` 항목을 제외하고 순서를 `질병 → 출석인정 → 기타`로 정비 (`index.html`, `src/main.ts`)
+  - 구분별(`질병`, `출석인정`, `기타`) 사유 버튼 관리 모듈(`src/reason-presets.ts`) 및 교사용 인라인 추가·수정·삭제 UI(`＋ 사유 추가`, `버튼 편집`, `localStorage` 단독 영구 저장) 구현 (`index.html`, `src/main.ts`, `src/styles.css`, `tests/reason-presets.test.mjs`)
+  - `출석인정` 선택 시 `경조사 → 사유(기록)` 순서 배치 및 사유 입력/버튼 선택 시 `사유 직접 기록` 자동 전환, `기타` 선택 시 `사유(기록)`만 표시하도록 개선 (`index.html`, `src/main.ts`)
+  - `명단 · 설정` 패널에 `학번 · 학생 이름 · 학부모 이름 · 담임 이름` 4열 개별 입력 및 붙여넣기 파싱(빈 학부모 칸 유지)과 담임 성명 자동 입력 연동 추가 (`src/roster.ts`, `index.html`, `src/main.ts`, `src/styles.css`, `tests/roster.test.mjs`)
+- **검증 결과**:
+  - `npx tsc --noEmit`: TypeScript 타입 오류 없이 통과
+  - `node --test tests/roster.test.mjs tests/reason-presets.test.mjs`: 12개 단위 테스트 모두 통과 (0 실패)
