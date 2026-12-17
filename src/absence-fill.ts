@@ -52,6 +52,8 @@ export interface AbsenceValues {
   schoolName: string;
   /** 보호자 손서명 그림 (PNG 를 base64 로 적은 글자). 비면 서명 없음 — 「(인)」 자리에 그림으로 얹는다. */
   guardianSign: string;
+  /** 담임 도장 그림 (PNG 를 base64 로 적은 글자). 비면 도장 없음 — 담임 「(인)」 자리에 그림으로 얹는다. */
+  teacherSign: string;
   /** 담임교사 확인서 */
   absenceType: AbsenceType;
   teacherEvidence: string[];
@@ -82,7 +84,7 @@ export function emptyValues(): AbsenceValues {
     reason: '',
     evidenceDoctor: false, evidencePharmacy: false, evidenceOther: '', evidenceNone: false,
     disposal: '',
-    submitDate: '', guardianName: '', schoolName: '', guardianSign: '',
+    submitDate: '', guardianName: '', schoolName: '', guardianSign: '', teacherSign: '',
     absenceType: '',
     teacherEvidence: [], teacherEvidenceOther: '',
     confirmMethod: '', confirmOther: '', confirmDate: '', confirmHour: '', confirmPerson: '',
@@ -126,7 +128,7 @@ export const FIELD_LABELS: Record<string, string> = {
 export const CORE_FIELDS = ['student', 'name', 'start', 'end', 'reason', 'submitDate', 'guardian', 'school'] as const;
 
 /** 양식의 칸은 아니지만 화면에 이름을 보여 줄 것들 */
-const OTHER_LABELS: Record<string, string> = { guardianSign: '보호자 서명 그림' };
+const OTHER_LABELS: Record<string, string> = { guardianSign: '보호자 서명 그림', teacherSign: '담임 도장 그림' };
 export const fieldLabel = (key: string): string => FIELD_LABELS[key] ?? OTHER_LABELS[key] ?? key;
 
 /** preview: 미리보기 엔진이 읽을 줄 정보까지 적는다 · file: 한글에서 열 파일 (넘치는 문단의 줄 정보는 한글이 계산) */
@@ -538,6 +540,8 @@ interface FillContext {
   budget: CellBudget;
   /** 바깥 표 첫 칸의 글 영역이 종이에서 시작하는 자리 (서명 그림을 종이 기준으로 놓는 데 쓴다) */
   origin: PaperOrigin | null;
+  /** 지금 채우는 문단이 표 칸 안인지 */
+  inCell: boolean;
   /** 문서 전체에 넣은 그림 (여러 장이 번호를 나눠 쓴다) */
   images: FillImage[];
   /** 몇 번째 신고서인지 · 눌러 고칠 자리 모음 · 이 신고서에서 자리가 있는 문단을 센 수 */
@@ -545,7 +549,9 @@ interface FillContext {
   spots: FillSpot[];
   spotParas: number;
   /** 이 신고서의 바깥 표 뒤에 덧붙일 그림 XML */
-  picture: string;
+  pictures: string[];
+  guardianPlaced: boolean;
+  teacherPlaced: boolean;
   /** 지금 읽는 곳 — 보호자가 적는 위쪽인지, 「○○학교장 귀하」 아래의 담임교사 확인서인지 */
   part: 'guardian' | 'teacher';
   /** 바로 앞에서 알아본 칸 — 홀로 있는 「기타(   )」가 어느 묶음의 것인지 가린다 */
@@ -1185,13 +1191,19 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
   // 학년    반   담임 :                (인)
   if (ctx.part === 'teacher' && (m = /^(\s*)학년(\s+)반(\s+)담임\s*:(\s+)\((?:서명 또는 )?인\)\s*$/d.exec(text))) {
     hit(ctx, para, 'teacher');
-    para.mark('teacherName', text.indexOf('담임'), span(m, 4)[1]);
     const filled = blankFill(m, 4, cleanInput(v.teacherName), 'center', 1);
     editGroups(para, m, [
       [1, cleanInput(v.grade) || null],
       [2, blankFill(m, 2, cleanInput(v.classNo))],
       [4, filled, undefined, true],
     ]);
+    const gradeEnd = para.text.indexOf('학년') + 2;
+    const classEnd = para.text.indexOf('반', gradeEnd) + 1;
+    const teacherStart = para.text.indexOf('담임', classEnd);
+    const sealStart = para.text.search(/\((?:서명 또는 )?인\)/);
+    para.mark('teacherGrade', 0, gradeEnd);
+    para.mark('teacherClassNo', gradeEnd, classEnd);
+    para.mark('teacherName', teacherStart, sealStart);
     return;
   }
 
@@ -1359,22 +1371,49 @@ function fillBody(bodyXml: string, ctx: FillContext): string {
     const parsed = parsePara(xml);
     if (!parsed) return xml;
     fillPara(parsed, ctx);
-    if (parsed.para.field === 'guardian' && ctx.values.guardianSign) ctx.picture = signaturePicture(parsed, ctx);
+    if (parsed.para.field === 'guardian' && ctx.values.guardianSign) {
+      const pic = sealPicture(parsed, ctx, ctx.values.guardianSign, ctx.origin, SIGN_BOX, '보호자 서명', false, false);
+      if (pic) {
+        ctx.pictures.push(pic);
+        ctx.guardianPlaced = true;
+      }
+    }
+    let inlinePic = '';
+    if (parsed.para.field === 'teacher' && ctx.values.teacherSign && /\((?:서명 또는 )?인\)/.test(parsed.para.text)) {
+      const pic = sealPicture(parsed, ctx, ctx.values.teacherSign, ctx.origin, STAMP_BOX, '담임 도장', true, !ctx.inCell);
+      if (pic) {
+        if (ctx.inCell) ctx.pictures.push(pic);
+        else inlinePic = pic;
+        ctx.teacherPlaced = true;
+      }
+    }
     if (parsed.para.marks.length > 0) {
       const { text, marks } = parsed.para;
       for (const { key, start, end } of marks) ctx.spots.push({ record: ctx.record, para: ctx.spotParas, key, text, start, end, leaf, at: null });
       ctx.spotParas += 1;
     }
-    if (!parsed.para.changed) return xml;
+    if (!parsed.para.changed && !inlinePic) return xml;
+    const picRun = inlinePic ? `<hp:run charPrIDRef="${parsed.para.prs[0] ?? parsed.para.endPr ?? '0'}">${inlinePic}</hp:run>` : '';
+    if (!parsed.para.changed) {
+      const at = xml.lastIndexOf('<hp:linesegarray>');
+      const split = at >= 0 ? at : xml.lastIndexOf('</hp:p>');
+      return `${xml.slice(0, split)}${picRun}${xml.slice(split)}`;
+    }
     // 줄 정보를 먼저 만든다 — 줄이 넘치면 여기서 글자 크기(글자모양)가 바뀐다.
     const lineseg = linesegXml(parsed, ctx);
-    return `${parsed.open}${parsed.para.runsXml()}${lineseg}</hp:p>`;
+    return `${parsed.open}${parsed.para.runsXml()}${picRun}${lineseg}</hp:p>`;
   };
   return bodyXml.replace(CELL_OR_PARA_RE, (xml, offset: number) => {
     // 각주 안의 문단은 건드리지 않는다.
     if (notes.some(([start, end]) => offset > start && offset < end)) return xml;
-    if (xml.startsWith('<hp:tc ')) return fillCell(xml, ctx, fillOne);
+    if (xml.startsWith('<hp:tc ')) {
+      ctx.inCell = true;
+      const out = fillCell(xml, ctx, fillOne);
+      ctx.inCell = false;
+      return out;
+    }
     // 표 칸 밖(바깥 표의 큰 칸에 바로 놓인 문단) — 그 칸은 내용에 꼭 맞아 남는 높이가 없다.
+    ctx.inCell = false;
     ctx.budget = { left: 0 };
     ctx.role = '';
     return fillOne(xml);
@@ -1558,6 +1597,8 @@ function paperOrigin(sectionXml: string, styles: CharStyles): PaperOrigin | null
 
 /** 서명 그림이 들어갈 상자 (약 24.7 × 8.5mm) — 이 안에 비율을 지켜 넣는다. */
 const SIGN_BOX = { width: 7000, height: 2400 };
+/** 담임 도장 그림이 들어갈 상자 (약 9.2 × 9.2mm) — 이 안에 비율을 지켜 넣는다. */
+const STAMP_BOX = { width: 2600, height: 2600 };
 const SIGN_RIGHT_GAP = 150;
 /** 그림 한 화소 = 75 HWPUNIT (96dpi) */
 const PX = 75;
@@ -1584,22 +1625,31 @@ function lineOffset(parsed: ParsedPara, ctx: FillContext, index: number, lineWid
 }
 
 /**
- * 보호자 줄의 「(인)」 자리에 얹을 서명 그림의 XML 을 만든다. 넣지 못하면 빈 글자.
- * 그림의 가운데를 「(인)」의 가운데에 맞추되, 줄의 오른쪽 끝은 넘지 않게 한다.
+ * 「(인)」 자리에 얹을 서명·도장 그림의 XML 을 만든다. 넣지 못하면 빈 글자.
+ * 그림의 가운데를 「(인)」의 가운데에 맞추되, 줄의 오른쪽 끝은 넘지 않게 한다(도장은 「(인)」 정중앙 기준).
  *
- * 그림은 줄 높이를 건드리지 않게 「글 앞으로」 띄워, 바깥 표와 같은 문단에 종이 기준 위치로 놓는다
- * (미리보기 엔진이 표 칸 안의 뜬 그림을 내보낼 때 쓰는 모양과 같다).
+ * 표 안 문단이면 종이 기준(PAPER)으로 띄우고, 표 밖 일반 문단이면 문단 기준(PARA)으로 띄워
+ * 미리보기와 한글에서 줄 위아래 위치가 달라져도 항상 해당 문단의 「(인)」 위에 놓이게 한다.
  */
-function signaturePicture(parsed: ParsedPara, ctx: FillContext): string {
+function sealPicture(
+  parsed: ParsedPara,
+  ctx: FillContext,
+  base64: string,
+  origin: PaperOrigin | null,
+  box: { width: number; height: number },
+  comment: string,
+  centerSeal: boolean,
+  paraRel: boolean,
+): string {
   const line = LINESEG_RE.exec(parsed.lineseg);
-  const data = decodeBase64(ctx.values.guardianSign);
+  const data = decodeBase64(base64);
   const natural = data && pngSize(data);
-  if (!line || !ctx.origin || !data || !natural) return '';
+  if (!line || (!paraRel && !origin) || !data || !natural) return '';
   const [, vertpos, vertsize, , , , horzpos, horzsize] = line;
-  const ratio = Math.min(SIGN_BOX.width / natural.width, SIGN_BOX.height / natural.height);
+  const ratio = Math.min(box.width / natural.width, box.height / natural.height);
   const width = Math.max(1, Math.round(natural.width * ratio));
   const height = Math.max(1, Math.round(natural.height * ratio));
-  const rightmost = Number(horzsize) - SIGN_RIGHT_GAP - width;
+  const rightmost = centerSeal ? Number(horzsize) + 400 - width : Number(horzsize) - SIGN_RIGHT_GAP - width;
   let left = rightmost;
   const seal = /\((?:서명 또는 )?인\)/.exec(parsed.para.text);
   if (seal) {
@@ -1607,8 +1657,11 @@ function signaturePicture(parsed: ParsedPara, ctx: FillContext): string {
     const to = lineOffset(parsed, ctx, seal.index + seal[0].length, Number(horzsize));
     left = Math.min(rightmost, Math.max(0, Math.round((from + to - width) / 2)));
   }
-  const x = ctx.origin.left + Number(horzpos) + left;
-  const y = Math.max(0, ctx.origin.top + Number(vertpos) + Math.round((Number(vertsize) - height) / 2));
+  const rel = paraRel ? 'PARA' : 'PAPER';
+  const x = (paraRel ? 0 : origin!.left) + Number(horzpos) + left;
+  const y = paraRel
+    ? Math.round((Number(vertsize) - height) / 2)
+    : Math.max(0, origin!.top + Number(vertpos) + Math.round((Number(vertsize) - height) / 2));
   const n = ctx.images.length + 1;
   const id = `image${n}`;
   ctx.images.push({ id, data });
@@ -1624,8 +1677,8 @@ function signaturePicture(parsed: ParsedPara, ctx: FillContext): string {
     + `<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${nw}" y="0"/><hc:pt2 x="${nw}" y="${nh}"/><hc:pt3 x="0" y="${nh}"/></hp:imgRect>`
     + `<hp:imgClip left="0" right="${nw}" top="0" bottom="${nh}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${nw}" dimheight="${nh}"/><hp:effects/>`
     + `<hp:sz width="${width}" widthRelTo="ABSOLUTE" height="${height}" heightRelTo="ABSOLUTE" protect="0"/>`
-    + `<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="LEFT" vertOffset="${y}" horzOffset="${x}"/>`
-    + '<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>보호자 서명</hp:shapeComment></hp:pic>';
+    + `<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" vertRelTo="${rel}" horzRelTo="${rel}" vertAlign="TOP" horzAlign="LEFT" vertOffset="${y}" horzOffset="${x}"/>`
+    + `<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>${comment}</hp:shapeComment></hp:pic>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1823,10 +1876,12 @@ export function fillAbsenceReport(
   const origin = paperOrigin(sectionXml, styles);
   const images: FillImage[] = [];
   const spots: FillSpot[] = [];
-  let unplacedSign = false;
+  let unplacedGuardian = false;
+  let unplacedTeacher = false;
   const pages = list.map((values, index) => {
     const ctx: FillContext = {
-      values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 }, origin, images, picture: '',
+      values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 },
+      origin, inCell: false, images, pictures: [], guardianPlaced: false, teacherPlaced: false,
       record: index, spots, spotParas: 0,
       part: 'guardian', lastField: '', label: '', confirmRow: '', role: '', rolePr: '', markNext: '', leaf: 0,
     };
@@ -1838,14 +1893,14 @@ export function fillAbsenceReport(
     for (let i = firstSpot; i < spots.length; i += 1) spots[i].at = addresses[spots[i].leaf] ?? null;
     for (const field of ctx.shrunk) shrunk.push({ record: index, field });
     for (const field of ctx.overflow) overflow.push({ record: index, field });
-    // 서명 그림은 바깥 표 바로 뒤(같은 문단)에 둔다.
+    // 서명·도장 그림은 마지막 표 바로 뒤(같은 문단)에 둔다.
     const tableEnd = filled.lastIndexOf('</hp:tbl>');
-    if (ctx.picture && tableEnd >= 0) {
+    if (ctx.pictures.length > 0 && tableEnd >= 0) {
       const at = tableEnd + '</hp:tbl>'.length;
-      filled = filled.slice(0, at) + ctx.picture + filled.slice(at);
-    } else if (values.guardianSign) {
-      unplacedSign = true;
+      filled = filled.slice(0, at) + ctx.pictures.join('') + filled.slice(at);
     }
+    if (values.guardianSign && !ctx.guardianPlaced) unplacedGuardian = true;
+    if (values.teacherSign && !ctx.teacherPlaced) unplacedTeacher = true;
     if (index === 0) return filled;
     // 둘째 장부터: 구역 설정은 빼고, 쪽을 나누고, 표 id 가 겹치지 않게 한다.
     return filled
@@ -1857,7 +1912,11 @@ export function fillAbsenceReport(
     sectionXml: `${head}${pages.join('')}${tail}`,
     headerXml: styles.headerXml,
     fields: Object.keys(FIELD_LABELS).filter((key) => found.has(key)),
-    missing: [...CORE_FIELDS.filter((key) => !found.has(key)), ...(unplacedSign ? ['guardianSign'] : [])],
+    missing: [
+      ...CORE_FIELDS.filter((key) => !found.has(key)),
+      ...(unplacedGuardian ? ['guardianSign'] : []),
+      ...(unplacedTeacher ? ['teacherSign'] : []),
+    ],
     shrunk,
     overflow,
     images,

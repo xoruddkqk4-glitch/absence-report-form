@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { initSync, HwpDocument } from '@rhwp/core';
 import { buildHwpx, openTemplate } from '../src/absence-document.ts';
-import { CORE_FIELDS, FIELD_LABELS, emptyValues, fillAbsenceReport, sectionPlainText } from '../src/absence-fill.ts';
+import { CORE_FIELDS, FIELD_LABELS, emptyValues, fieldLabel, fillAbsenceReport, sectionPlainText } from '../src/absence-fill.ts';
 import { bytesToText, readZip } from '../src/hwpx-zip.ts';
 import { locateSpots } from '../src/preview-spots.ts';
 import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from '../src/schools.ts';
@@ -305,6 +305,13 @@ test('홍익대학교사범대학부속여자고등학교: 출결종류·교시�
   const id = 'hongik-ghs';
   const template = templates.get(id);
   assert.ok(template.guardianKeys.has('submitDate'));
+  assert.ok(template.keys.has('teacherGrade') && template.keys.has('teacherClassNo'));
+  assert.ok(!template.guardianKeys.has('teacherGrade') && !template.guardianKeys.has('teacherClassNo'));
+
+  // 학생 학년·반은 담임 이름 없이도 맨 아래 교사 학년·반에 똑같이 들어가고, 각 자리도 잡힌다.
+  const sameClass = sample(id, { grade: '2', classNo: '7', teacherName: '' });
+  assert.match(lineWith(id, sameClass, '2 학년'), /^제\s+2\s+학년\s+7\s+반\s+15\s+번$/);
+  assert.match(lineWith(id, sameClass, '담임 :'), /^2학년\s+7\s+반\s+담임 :\s+\(인\)$/);
 
   for (const [kind, expected] of [
     ['absent', /■결석\s+□지각\s+□조퇴\s+□결과/],
@@ -373,6 +380,45 @@ test('홍익대학교사범대학부속여자고등학교: 출결종류·교시�
     assert.ok(shape.x >= 70 && shape.x <= 85, `가로선 시작 x=${shape.x}`);
     assert.ok(shape.w > 600 && shape.x + shape.w <= page.width, `가로선 너비 w=${shape.w}`);
   });
+});
+
+test('홍익대학교사범대학부속여자고등학교: 담임 도장 그림이 담임 「(인)」 위에 놓이고 보호자 서명과 함께 들어간다', () => {
+  const id = 'hongik-ghs';
+  const template = templates.get(id);
+  const stamp = signatureBase64(120, 120);
+  const guardian = signatureBase64(300, 120);
+
+  // 담임 도장만 넣었을 때 — (인) 중앙 정렬 확인
+  const onlyStamp = buildHwpx(template, [sample(id, { teacherSign: stamp })], { mode: 'preview' });
+  assert.deepEqual(onlyStamp.missing, []);
+  withDoc(onlyStamp.bytes, (doc) => {
+    assert.equal(doc.pageCount(), 1);
+    const images = JSON.parse(doc.getPageControlLayout(0)).controls.filter((c) => c.type === 'image');
+    assert.equal(images.length, 1);
+    const [image] = images;
+    const teacher = onlyStamp.spots.find((spot) => spot.key === 'teacherName');
+    const seal = /\((?:서명 또는 )?인\)/.exec(teacher.text);
+    const [region] = locateSpots(spotEngine(doc), [{ ...teacher, key: 'seal', start: seal.index, end: seal.index + seal[0].length }], 0);
+    const centre = { x: region.x + region.width / 2, y: region.y + region.height / 2 };
+    assert.ok(Math.abs(image.y + image.h / 2 - centre.y) <= 3, `세로: 그림 ${image.y + image.h / 2} / 글자 ${centre.y}`);
+    assert.ok(Math.abs(image.x + image.w / 2 - centre.x) <= 3, `가로: 그림 ${image.x + image.w / 2} / 글자 ${centre.x}`);
+    assert.ok(image.x <= centre.x && centre.x <= image.x + image.w, '도장이 (인) 을 덮는다');
+  });
+
+  // 보호자 서명과 담임 도장을 함께 넣었을 때
+  const both = buildHwpx(template, [sample(id, { guardianSign: guardian, teacherSign: stamp })], { mode: 'file' });
+  assert.deepEqual(both.missing, []);
+  assert.equal(pages(both.bytes), 1);
+  const entries = readZip(both.bytes);
+  assert.ok(entries.some((e) => e.name === 'BinData/image1.png'));
+  assert.ok(entries.some((e) => e.name === 'BinData/image2.png'));
+  const manifest = bytesToText(entries.find((e) => e.name === 'Contents/content.hpf').data);
+  assert.ok(manifest.includes('id="image1"') && manifest.includes('id="image2"'));
+
+  // 잘못된 도장 데이터는 넣지 않고 missing 으로 알린다
+  const bad = buildHwpx(template, [sample(id, { teacherSign: 'not-a-png' })], { mode: 'file' });
+  assert.deepEqual(bad.missing, ['teacherSign']);
+  assert.equal(fieldLabel('teacherSign'), '담임 도장 그림');
 });
 
 test('아주 긴 사유: 칸에 줄을 늘릴 높이가 없는 양식(천진초 — 결석내용 칸이 한 줄)만 넘친다고 알린다', () => {

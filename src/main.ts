@@ -21,6 +21,7 @@ import { locateSpots } from './preview-spots.ts';
 import { setupPreviewEdit, type EditChoice, type EditSpec, type PreviewEdit, type SpotInfo } from './preview-edit.ts';
 import { parseSignLink, type SharedReport, type SignedRecord } from './sign-link.ts';
 import { DEFAULT_SCHOOL, SCHOOLS, SINGLE_SCHOOL_MODE, findSchool, templatePath } from './schools.ts';
+import { fileToDataUrl, processStampImage } from './stamp.ts';
 
 // ---------------------------------------------------------------------------
 // 누가 쓰는 화면인가
@@ -63,8 +64,8 @@ const TEXT_FIELDS = [
   'grade', 'classNo', 'number', 'studentName', 'startDate', 'endDate', 'startPeriod', 'endPeriod', 'days', 'reason', 'evidenceOther',
   'submitDate', 'guardianName', 'schoolName', 'teacherEvidenceOther', 'confirmOther', 'confirmDate',
   'confirmHour', 'confirmPerson', 'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion',
-  // 받은 보호자 서명 그림 — 화면에 보이지 않는 칸에 둔다 (sign-panel.ts 가 넣고 뺀다).
-  'guardianSign',
+  // 받은 보호자 서명 그림 · 담임 도장 그림 — 화면에 보이지 않는 칸에 둔다.
+  'guardianSign', 'teacherSign',
 ] as const;
 const RADIO_FIELDS = ['timing', 'attendanceKind', 'condolence', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
 const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as const;
@@ -72,11 +73,11 @@ const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as c
 /** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. 학부모용 화면에서는 아이와 보호자의 이름도 남긴다. */
 const STICKY_FIELDS: ReadonlyArray<keyof AbsenceValues> = PARENT_MODE
   ? ['grade', 'classNo', 'number', 'studentName', 'guardianName', 'schoolName', 'mark']
-  : ['grade', 'classNo', 'schoolName', 'teacherName', 'mark'];
+  : ['grade', 'classNo', 'schoolName', 'teacherName', 'teacherSign', 'mark'];
 /** 담임이 적는 칸 — 학부모용 화면에서는 늘 비워 둔다 (선생님이 받아서 적는다). */
 const TEACHER_FIELDS: ReadonlyArray<keyof AbsenceValues> = [
   'teacherEvidenceOther', 'confirmMethod', 'confirmOther', 'confirmDate', 'confirmHour', 'confirmPerson',
-  'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion',
+  'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion', 'teacherSign',
 ];
 /** 「담고 다음 학생」에서 비우는 칸 — 나머지(기간·사유·확인 내용)는 같은 날 결석한 다음 학생에게 그대로 쓴다. */
 const STUDENT_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['number', 'studentName', 'guardianName', 'guardianSign'];
@@ -822,6 +823,7 @@ function onFormChanged(): void {
   syncPeriod();
   signPanel?.sync();
   parentPanel?.sync();
+  teacherStamp?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();
@@ -940,6 +942,7 @@ const groupTitle = (group: EditGroup): string => (typeof group.title === 'functi
 /** 양식의 자리(채우기 코드가 붙인 이름) → 여는 입력 창과 처음 커서를 둘 칸. */
 const SPOT_EDITS: Record<string, [group: string, focus: string]> = {
   grade: ['student', 'grade'], classNo: ['student', 'classNo'], number: ['student', 'number'], studentName: ['student', 'studentName'],
+  teacherGrade: ['student', 'grade'], teacherClassNo: ['student', 'classNo'],
   startDate: ['period', 'startDate'], endDate: ['period', 'endDate'],
   startPeriod: ['period', 'startPeriod'], endPeriod: ['period', 'endPeriod'], days: ['period', 'days'],
   reason: ['reason', 'reason'], reasonExcused: ['reason', 'reason'], reasonOther: ['reason', 'reason'],
@@ -1086,6 +1089,79 @@ function setupPreviewEditing(): void {
 
 let signPanel: SignPanel | null = null;
 let parentPanel: ParentPanel | null = null;
+let teacherStamp: { sync(): void; clearAll(): void } | null = null;
+
+/** 교사 화면: 담임 도장 이미지 업로드 · 흰 배경 투명화 · 미리보기 표시. */
+function setupTeacherStamp(): void {
+  if (PARENT_MODE) return;
+  const fileEl = document.getElementById('teacher-stamp-file') as HTMLInputElement | null;
+  const uploadBtn = document.getElementById('btn-teacher-stamp-upload') as HTMLButtonElement | null;
+  const againBtn = document.getElementById('btn-teacher-stamp-again') as HTMLButtonElement | null;
+  const clearBtn = document.getElementById('btn-teacher-stamp-clear') as HTMLButtonElement | null;
+  const footEl = document.getElementById('teacher-stamp-foot') as HTMLElement | null;
+  const thumbEl = document.getElementById('teacher-stamp-thumb') as HTMLImageElement | null;
+  const transparentEl = document.getElementById('teacher-stamp-transparent') as HTMLInputElement | null;
+  if (!fileEl || !uploadBtn || !againBtn || !clearBtn || !footEl || !thumbEl || !transparentEl) return;
+
+  let rawStampUrl: string | null = null;
+
+  const sync = (): void => {
+    const png = input('teacherSign').value;
+    uploadBtn.hidden = Boolean(png);
+    footEl.hidden = !png;
+    if (png && thumbEl.dataset.png !== png.slice(-48)) {
+      thumbEl.src = `data:image/png;base64,${png}`;
+      thumbEl.dataset.png = png.slice(-48);
+    }
+  };
+
+  const applyStamp = async (src: string, msg: string): Promise<void> => {
+    const png = await processStampImage(src, transparentEl.checked);
+    input('teacherSign').value = png;
+    onFormChanged();
+    setStatus(msg);
+  };
+
+  uploadBtn.addEventListener('click', () => fileEl.click());
+  againBtn.addEventListener('click', () => fileEl.click());
+
+  fileEl.addEventListener('change', async () => {
+    const file = fileEl.files?.[0];
+    fileEl.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      rawStampUrl = dataUrl;
+      await applyStamp(dataUrl, '담임 도장을 (인) 자리에 넣었습니다.');
+    } catch (err) {
+      setStatus(describeError(err), true);
+    }
+  });
+
+  transparentEl.addEventListener('change', async () => {
+    if (!rawStampUrl) return;
+    try {
+      await applyStamp(rawStampUrl, transparentEl.checked ? '도장 흰 배경을 투명하게 처리했습니다.' : '원본 배경 그대로 도장을 넣었습니다.');
+    } catch (err) {
+      setStatus(describeError(err), true);
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    rawStampUrl = null;
+    input('teacherSign').value = '';
+    onFormChanged();
+    setStatus('담임 도장을 뺐습니다.');
+  });
+
+  teacherStamp = {
+    sync,
+    clearAll() {
+      rawStampUrl = null;
+      sync();
+    },
+  };
+}
 
 /** 학부모용 화면: 직접 서명하고, 신고서를 파일로 만들어 선생님께 보낸다. */
 function setupParentSigning(): void {
@@ -1284,6 +1360,7 @@ function setupActions(): void {
     } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ }
     signPanel?.clearAll();
     parentPanel?.clearAll();
+    teacherStamp?.clearAll();
     queue = [];
     roster = [];
     recents = { reason: [], issuer: [] };
@@ -1473,6 +1550,7 @@ async function initialize(): Promise<void> {
   setupDateSteps();
   setupActions();
   setupSigning();
+  setupTeacherStamp();
   setupParentUrl();
   setupPreviewEditing();
   // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
@@ -1483,6 +1561,7 @@ async function initialize(): Promise<void> {
   syncPeriod();
   signPanel?.sync();
   parentPanel?.sync();
+  teacherStamp?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();

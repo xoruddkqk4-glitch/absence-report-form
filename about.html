@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>결석신고서 작성 — 쓰는 법과 작동 원리</title>
+  <title>홍대부여고 결석신고서 작성 — 쓰는 법과 작동 원리</title>
   <meta name="description" content="학생 이름·날짜·사유만 누르면 학교 양식 그대로 채운 결석신고서(HWPX·PDF)가 나옵니다. 보호자 서명은 휴대전화로. 설치·가입 없이 브라우저에서, 적은 내용은 브라우저 밖으로 나가지 않습니다." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="결석신고서, 누르면 채워집니다" />
@@ -46,7 +46,7 @@
           <path d="M37 12v7a2 2 0 0 0 2 2h7z" fill="#bfdbfe" />
           <path d="M23 29h18M23 36h18M23 43h11" stroke="#2563eb" stroke-width="3" stroke-linecap="round" />
         </svg>
-        <span>결석신고서 작성</span>
+        <span>홍대부여고 결석신고서 작성</span>
       </a>
       <nav class="nav__links" aria-label="이 페이지의 차례">
         <a href="#use">쓰는 법</a>
@@ -395,13 +395,13 @@
             <p>학교마다 양식이 다릅니다. 학교를 고르면 그 학교의 양식으로 바뀌고, 그 양식에 없는 칸은 입력 폼에서 사라집니다. 고른 학교는 브라우저가 기억합니다.</p>
             <div class="pickschool" aria-hidden="true">
               <span class="pickschool__label">학교 양식</span>
-              <span class="pickschool__select">고성중학교 <i>▾</i></span>
-              <span class="pickschool__saved">✓ 이 브라우저에 저장됨</span>
+              <span class="pickschool__select">홍익대학교사범대학부속여자고등학교</span>
+              <span class="pickschool__saved">✓ 우리 학교 전용</span>
               <ul>
-                <li>결석종류 <em>보호자가 고름</em></li>
-                <li class="is-gone">처리방법</li>
-                <li class="is-gone">가정 방문</li>
-                <li>담임의견 <em>이 양식에만</em></li>
+                <li>출결 종류 <em>결석·지각·조퇴·결과</em></li>
+                <li>교시 <em>시작·종료 교시</em></li>
+                <li>출석 인정 <em>경조사·사유 기록</em></li>
+                <li class="is-gone">처리방법 · 담임의견</li>
               </ul>
             </div>
           </article>
@@ -498,7 +498,7 @@
           <div class="bubble bubble--t">
             <span class="bubble__who">담임 선생님</span>
             <p>결석신고서는 아래 주소에서 적어 보내 주세요 🙂</p>
-            <span class="bubble__link"><b>결석신고서 작성 · 학부모용</b><small>…/?mode=parent&amp;school=ganseong-es</small></span>
+            <span class="bubble__link"><b>결석신고서 작성 · 학부모용</b><small>…/?mode=parent</small></span>
           </div>
           <div class="bubble bubble--p">
             <span class="bubble__file">
@@ -645,22 +645,16 @@
       <div class="wrap">
         <header class="sec__head" data-reveal>
           <p class="sec__tag"><b>7</b>학교 양식</p>
-          <h2>학교마다 다른 양식,<br />고르기만 하면 됩니다.</h2>
-          <p class="sec__lead">학교 이름을 누르면 그 학교 양식으로 바로 열립니다.</p>
+          <h2>홍익대학교사범대학부속여자고등학교<br />결석신고서 양식.</h2>
+          <p class="sec__lead">우리 학교 2026 결석신고서 양식으로 바로 열립니다.</p>
         </header>
 
-        <ul class="schools">
-          <li data-reveal><a href="./?school=ganseong-es"><b>간성초등학교</b><span>기본 양식</span><i aria-hidden="true">→</i></a></li>
-          <li data-reveal style="--d:.04s"><a href="./?school=geoseong-es"><b>거성초등학교</b><span>결석종류가 「질병 · 미인정 · 기타 · 인정」</span><i aria-hidden="true">→</i></a></li>
-          <li data-reveal style="--d:.08s"><a href="./?school=goseong-ms"><b>고성중학교</b><span>결석 종류를 보호자가 고르고 「담임의견」 칸이 있음</span><i aria-hidden="true">→</i></a></li>
-          <li data-reveal><a href="./?school=ayajin-es"><b>아야진초등학교</b><span>결석내용 칸이 빈칸, 발행일은 월·일만 이어 적음</span><i aria-hidden="true">→</i></a></li>
-          <li data-reveal style="--d:.04s"><a href="./?school=inheung-es"><b>인흥초등학교</b><span>괄호 대신 <code>[ ]</code> 칸에 √ 표시</span><i aria-hidden="true">→</i></a></li>
-          <li data-reveal style="--d:.08s"><a href="./?school=cheonjin-es"><b>천진초등학교</b><span>반 칸이 없는 「제 학년 번」</span><i aria-hidden="true">→</i></a></li>
-          <li class="schools__add" data-reveal>
-            <a href="https://github.com/ngryun/absence-report-form#학교-양식-더하기" target="_blank" rel="noopener noreferrer">
-              <b>＋ 우리 학교 양식 더하기</b>
-              <span>학교에서 받은 HWPX 를 도구로 다듬어 넣으면 됩니다. 결석신고서 쪽만 남기고, 문서 속성의 이름도 비워 줍니다.</span>
-              <i aria-hidden="true">↗</i>
+        <ul class="schools schools--single">
+          <li data-reveal>
+            <a href="./">
+              <b>홍익대학교사범대학부속여자고등학교</b>
+              <span>2026 결석신고서 양식 · 출결 종류(결석·지각·조퇴·결과), 교시, 경조사 및 구분별 사유, 담임확인서</span>
+              <i aria-hidden="true">→</i>
             </a>
           </li>
         </ul>
@@ -677,7 +671,7 @@
         <div class="qa" data-reveal>
           <details open>
             <summary>한글에서 한 번 열어 확인해 주세요</summary>
-            <p>미리보기는 rhwp 엔진이 그린 것입니다. 표와 글줄의 위치는 한글과 같게 나오지만, 글자를 줄이거나 두 줄로 넘긴 신고서는 한글이 줄을 다시 나누므로 처음 한 번은 한글에서 열어 한 쪽인지 봐 주세요. 간성초 말고는 아직 한글에서 열어 확인하지 못했습니다.</p>
+            <p>미리보기는 rhwp 엔진이 그린 것입니다. 표와 글줄의 위치는 한글과 같게 나오지만, 글자를 줄이거나 두 줄로 넘긴 신고서는 한글이 줄을 다시 나누므로 처음 한 번은 한글에서 열어 한 쪽인지 봐 주세요.</p>
           </details>
           <details>
             <summary>미리보기의 글꼴이 한글과 달라 보입니다</summary>
@@ -716,9 +710,9 @@
 
   <footer class="foot">
     <div class="wrap foot__in">
-      <p><b>결석신고서 작성</b> · MIT License</p>
+      <p><b>홍대부여고 결석신고서 작성</b> · MIT License</p>
       <p>
-        <a href="https://github.com/ngryun/absence-report-form" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/xoruddkqk4-glitch/absence-report-form" target="_blank" rel="noopener noreferrer">GitHub</a>
         <span aria-hidden="true">·</span>
         HWP 처리 엔진 <a href="https://github.com/edwardkim/rhwp" target="_blank" rel="noopener noreferrer">rhwp (@rhwp/core, MIT)</a>
         <span aria-hidden="true">·</span>
