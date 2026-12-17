@@ -216,3 +216,10 @@ npm run build
 - **검증 결과**:
   - `npm test`: 전체 142개 테스트 모두 통과 (0 실패 — 하단 학년·반 동일 채우기 및 `teacherGrade`·`teacherClassNo` 자리, 담임 도장 위치 검증 포함)
   - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
+
+## [2026-12-17 15:09] 업데이트 이력 (Commit ID: e06d325)
+- **수정 내용**:
+  - `public/templates/hongik-ghs.hwpx` 양식의 `Contents/section0.xml` 및 `Preview/PrvText.txt`에서 `결석신고서(2026)` → `결석신고서`로 수정하여 `(2026)` 텍스트 제거
+- **검증 결과**:
+  - `npm test`: 전체 142개 테스트 모두 통과 (0 실패)
+  - `npm run build` (`tsc --noEmit && vite build`): 타입 검사 및 프로덕션 빌드 성공 (`dist/` 생성)
