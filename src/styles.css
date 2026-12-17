@@ -248,6 +248,33 @@ html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
 /* 「반」 칸이 없는 양식 */
 .student-grid.is-no-class { grid-template-columns: 0.7fr 0.8fr 1.8fr; }
 .confirm-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; margin-top: 8px; }
+.form-pane .confirm-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #f9fafb;
+  font-size: 13px;
+  color: #111827;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.form-pane .confirm-check:hover { background: #eff6ff; border-color: #93c5fd; }
+.form-pane .confirm-check:has(input:checked) { background: #eff6ff; border-color: #2563eb; }
+.form-pane .confirm-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #2563eb;
+  cursor: pointer;
+}
 
 .input-with-unit { display: flex; align-items: center; gap: 6px; }
 .input-with-unit > span { flex: 0 0 auto; font-size: 13px; color: #374151; }
@@ -497,8 +524,14 @@ html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
   white-space: nowrap;
   vertical-align: 1px;
 }
-.sign-card__chip {
+.sign-card__top-right {
+  grid-column: 2;
   justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sign-card__chip {
   padding: 2px 8px;
   border-radius: 999px;
   background: #fef3c7;
@@ -531,8 +564,25 @@ html:not([data-mode="parent"]) #form-tab-settings[aria-selected="false"]:hover {
 .sign .sign-card__view { background: #059669; border-color: #047857; color: #fff; font-weight: 600; }
 .sign .sign-card__view:hover { background: #047857; border-color: #047857; }
 .sign .sign-card__toggle { border-color: #93c5fd; color: #1d4ed8; font-weight: 600; }
-.sign .sign-card__remove { margin-left: auto; border-color: transparent; background: none; color: #9ca3af; padding: 6px 4px; }
-.sign .sign-card__remove:hover { background: none; border-color: transparent; color: #b91c1c; text-decoration: underline; }
+.sign .sign-card__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #6b7280;
+  flex-shrink: 0;
+}
+.sign .sign-card__remove:hover,
+.sign .sign-card__remove:focus-visible {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
 
 .sign-card__share { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #d1d5db; }
 .sign-card__share label { margin-bottom: 4px; font-weight: 600; color: #1e40af; }

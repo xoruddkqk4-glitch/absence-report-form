@@ -54,9 +54,10 @@
                   <label>번호 <input name="number" type="text" inputmode="numeric" maxlength="3" /></label>
                   <label>성명 <input name="studentName" type="text" list="roster-names" /></label>
                 </div>
+                <label>보호자(법정대리인) 성명 <input name="guardianName" type="text" maxlength="40" placeholder="비워 두면 손으로 적습니다" /></label>
                 <datalist id="roster-names"></datalist>
                 <div id="roster-chips" class="chips roster-chips" data-teacher-only aria-label="명단에서 학생 고르기"></div>
-                <p id="roster-empty-hint" class="field-hint" data-teacher-only>「명단 · 설정」 탭에 학생 명단을 붙여 넣으면 여기서 한 번 눌러 번호·성명을 채웁니다.</p>
+                <p id="roster-empty-hint" class="field-hint" data-teacher-only>「명단 · 설정」 탭에 학생 명단(5자리 학번·이름)을 붙여 넣으면 여기서 한 번 눌러 학년·반·번호·성명을 채웁니다.</p>
               </fieldset>
 
               <fieldset id="period-fieldset">
@@ -122,7 +123,6 @@
               <fieldset>
                 <legend>제출</legend>
                 <label>제출일 <span class="date-with-action"><input name="submitDate" type="date" /><button type="button" data-set-today="submitDate">오늘</button></span></label>
-                <label>보호자(법정대리인) 성명 <input name="guardianName" type="text" maxlength="40" placeholder="비워 두면 손으로 적습니다" /></label>
                 <input name="guardianSign" type="hidden" />
               </fieldset>
 
@@ -200,8 +200,8 @@
               </fieldset>
 
               <fieldset id="teacher-evidence-fieldset" data-needs="teacherEvidence:진단서 teacherEvidence:의견서 teacherEvidence:처방전 teacherEvidence:없음 teacherEvidence:병원서류 teacherEvidence:경조사관련 teacherEvidenceOther issueDate issuer">
-                <legend>증명서류</legend>
-                <div class="chips" aria-label="담임 확인 증명서류" data-needs="teacherEvidence:진단서 teacherEvidence:의견서 teacherEvidence:처방전 teacherEvidence:없음 teacherEvidence:병원서류 teacherEvidence:경조사관련">
+                <legend>증빙서류</legend>
+                <div class="chips" aria-label="담임 확인 증빙서류" data-needs="teacherEvidence:진단서 teacherEvidence:의견서 teacherEvidence:처방전 teacherEvidence:없음 teacherEvidence:병원서류 teacherEvidence:경조사관련">
                   <label class="chip chip--option" data-needs="teacherEvidence:진단서"><input type="checkbox" name="teacherEvidence" value="진단서" /><span id="teacher-evidence-doctor-label">진단서</span></label>
                   <label class="chip chip--option" data-needs="teacherEvidence:의견서"><input type="checkbox" name="teacherEvidence" value="의견서" /><span>의견서</span></label>
                   <label class="chip chip--option" data-needs="teacherEvidence:처방전"><input type="checkbox" name="teacherEvidence" value="처방전" /><span id="teacher-evidence-pharmacy-label">처방전</span></label>
@@ -212,7 +212,7 @@
                 <label data-needs="teacherEvidenceOther">기타 <input name="teacherEvidenceOther" type="text" maxlength="12" placeholder="예: 약봉투" /></label>
                 <p id="teacher-evidence-hint" class="field-hint">고른 낱말은 양식에서 <b>굵은 밑줄</b>로 표시됩니다.</p>
                 <div class="form-two-columns form-two-columns--date-first" data-needs="issueDate issuer">
-                  <label data-needs="issueDate">증명서류 발행일 <input name="issueDate" type="date" /></label>
+                  <label data-needs="issueDate">증빙서류 발행일 <input name="issueDate" type="date" /></label>
                   <label data-needs="issuer">발행기관 <input name="issuer" type="text" maxlength="30" list="issuer-options" placeholder="예: ○○의원" /></label>
                 </div>
                 <datalist id="issuer-options"></datalist>
@@ -220,12 +220,16 @@
 
               <fieldset data-needs="confirmMethod:phone confirmMethod:visit confirmMethod:other confirmDate confirmHour confirmPerson">
                 <legend>확인방법</legend>
-                <div class="chips" role="radiogroup" aria-label="확인방법" data-needs="confirmMethod:phone confirmMethod:visit confirmMethod:other">
+                <div id="confirm-method-radios" class="chips" role="radiogroup" aria-label="확인방법" data-needs="confirmMethod:phone confirmMethod:visit confirmMethod:other">
                   <label class="chip chip--option"><input type="radio" name="confirmMethod" value="" checked /><span>표시 안 함</span></label>
                   <label class="chip chip--option" data-needs="confirmMethod:phone"><input type="radio" name="confirmMethod" value="phone" /><span id="confirm-method-phone-label">전화 연락</span></label>
                   <label class="chip chip--option" data-needs="confirmMethod:visit"><input type="radio" name="confirmMethod" value="visit" /><span>가정 방문</span></label>
                   <label class="chip chip--option" data-needs="confirmMethod:other"><input type="radio" name="confirmMethod" value="other" /><span>기타</span></label>
                 </div>
+                <label id="confirm-phone-check-row" class="confirm-check" hidden>
+                  <span>학부모와 전화 또는 대면 상담을 통해 확인함</span>
+                  <input id="confirm-method-phone-check" type="checkbox" />
+                </label>
                 <label data-confirm-other hidden>기타 방법 <input name="confirmOther" type="text" maxlength="6" placeholder="예: 문자" /></label>
                 <div class="confirm-grid" data-needs="confirmDate confirmHour">
                   <label>확인한 날 <input name="confirmDate" type="date" /></label>
@@ -279,8 +283,8 @@
             <div id="form-panel-settings" class="form-tab-panel" role="tabpanel" aria-labelledby="form-tab-settings" tabindex="0" hidden>
               <fieldset data-teacher-only>
                 <legend>학생 명단</legend>
-                <p class="field-hint">한 줄에 한 명씩 <b>번호 이름</b> 순서로 적거나, 엑셀·나이스 명렬표에서 번호와 이름 칸을 복사해 붙여 넣으세요. 이름 뒤에 보호자 성명을 적으면 보호자 칸도 함께 채웁니다.</p>
-                <textarea id="roster-text" rows="10" spellcheck="false" placeholder="1 김가은&#10;2 김나래 김보호&#10;3 박다온"></textarea>
+                <p class="field-hint">한 줄에 한 명씩 <b>5자리 학번 이름</b> 순서로 적거나, 엑셀·나이스 명렬표에서 학번과 이름 칸을 복사해 붙여 넣으세요. 5자리 학번은 학년(1자리)·반(2자리)·번호(2자리)로 자동 인식됩니다. 이름 뒤에 보호자 성명을 적으면 보호자 칸도 함께 채웁니다.</p>
+                <textarea id="roster-text" rows="10" spellcheck="false" placeholder="10101 김가은&#10;10102 김나래 김보호&#10;10103 박다온"></textarea>
                 <p id="roster-status" class="field-hint" role="status"></p>
               </fieldset>
 

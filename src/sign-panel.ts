@@ -73,6 +73,26 @@ function button(label: string, onClick: () => void, className = '', title = ''):
   return created;
 }
 
+function trashIcon(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6']) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 /** "12/8 14:02" */
 function shortTime(iso: string): string {
   const date = new Date(iso);
@@ -243,13 +263,18 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       head.append(' ', where);
     }
     const chip = node('span', 'sign-card__chip', STATE_LABEL[state]);
+    const remove = button('', () => removeRequest(request), 'sign-card__remove', '삭제');
+    remove.setAttribute('aria-label', `${title} ${request.signature ? '서명 카드' : '요청'} 삭제`);
+    remove.append(trashIcon());
+    const topRight = node('span', 'sign-card__top-right');
+    topRight.append(chip, remove);
     const meta = node('span', 'sign-card__meta');
     /** 좁은 칸에서는 항목 사이에서만 줄이 바뀌게 한다 */
     const describe = (...parts: string[]): void => {
       parts.filter(Boolean).forEach((part, index) => meta.append(index > 0 ? ' · ' : '', node('span', '', part)));
     };
     const actions = node('span', 'sign-card__actions');
-    item.append(head, chip, meta);
+    item.append(head, topRight, meta);
 
     const view = (primary: boolean): HTMLButtonElement => button('결석신고서 확인', () => viewReport(request),
       primary ? 'sign-card__view' : '',
@@ -278,9 +303,6 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       toggle.setAttribute('aria-expanded', String(open));
       actions.append(toggle, view(false));
     }
-    const remove = button('삭제', () => removeRequest(request), 'sign-card__remove');
-    remove.setAttribute('aria-label', `${title} 요청 삭제`);
-    actions.append(remove);
     item.append(actions);
     if (state === 'waiting' && request.id === openId) item.append(shareBox(request));
     return item;
@@ -423,6 +445,7 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
     if (openId === request.id) openId = '';
     save();
     host.changed();
+    host.status(`${title} ${request.signature ? '서명 카드를' : '요청을'} 삭제했습니다.`);
   }
 
   // -------------------------------------------------------------------------

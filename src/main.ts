@@ -14,7 +14,7 @@ import { printPdf, renderFirstPagePng, saveFile, savePdfFile, type PdfSaveResult
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
 import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
-import { findByName, findByNumber, parseRoster, type Student } from './roster.ts';
+import { findByName, findByNumber, formatStudentCode, parseRoster, type Student } from './roster.ts';
 import { copyText, setupSignPanel, type SignPanel } from './sign-panel.ts';
 import { setupParentPanel, type ParentPanel } from './parent-panel.ts';
 import { locateSpots } from './preview-spots.ts';
@@ -202,10 +202,10 @@ function applyTemplateFeatures(): void {
   }
   document.getElementById('student-grid')?.classList.toggle('is-no-class', !formHas('classNo'));
 
-  // 결석 종류: 보호자가 고르는 양식은 「신고 내용」 탭(기간 위)에, 담임이 적는 양식은 「담임 확인」 탭 맨 위에 둔다.
+  // 결석 종류: 보호자가 고르는 양식은 「신고 내용」 탭(결석 기간 아래)에, 담임이 적는 양식은 「담임 확인」 탭 맨 위에 둔다.
   const typeFieldset = document.getElementById('absence-type-fieldset');
   if (typeFieldset) {
-    if (guardianPicksType()) document.getElementById('period-fieldset')?.before(typeFieldset);
+    if (guardianPicksType()) document.getElementById('period-fieldset')?.after(typeFieldset);
     else document.getElementById('form-panel-teacher')?.prepend(typeFieldset);
   }
 
@@ -227,11 +227,17 @@ function applyTemplateFeatures(): void {
   const pharmacy = document.getElementById('teacher-evidence-pharmacy-label');
   if (pharmacy) pharmacy.textContent = wordList ? '처방전' : '처방전 · 약봉투';
 
-  // 확인방법 「전화 연락」 이름표 · 「기타」 길이
+  // 확인방법: 전화·대면 상담 단일 확인 양식은 체크박스 UI, 다중 선택 양식은 라디오 칩 UI
+  const hasConfirmAny = formHas('confirmMethod:phone') || formHas('confirmMethod:visit') || formHas('confirmMethod:other');
+  const phoneOnlyConfirm = formHas('confirmMethod:phone') && !formHas('confirmMethod:visit') && !formHas('confirmMethod:other');
+  const confirmRadios = document.getElementById('confirm-method-radios');
+  const confirmPhoneRow = document.getElementById('confirm-phone-check-row');
+  if (confirmRadios) confirmRadios.hidden = !hasConfirmAny || phoneOnlyConfirm;
+  if (confirmPhoneRow) confirmPhoneRow.hidden = !phoneOnlyConfirm;
   const phoneLabel = document.getElementById('confirm-method-phone-label');
   if (phoneLabel) {
-    phoneLabel.textContent = formHas('confirmMethod:phone') && !formHas('confirmMethod:visit') && !formHas('confirmMethod:other')
-      ? '학부모와 전화·대면 상담 확인'
+    phoneLabel.textContent = phoneOnlyConfirm
+      ? '학부모와 전화 또는 대면 상담을 통해 확인함'
       : '전화 연락';
   }
   input('confirmOther').maxLength = onSameLine('confirmMethod:other', 'confirmMethod:phone') ? 6 : 30;
@@ -354,33 +360,43 @@ function setupPanelToggle(): void {
 
 function renderRoster(): void {
   const current = readForm();
-  const queued = new Set(queue.map((item) => `${item.number}|${item.studentName}`));
-  rosterChipsEl.replaceChildren(...roster.map((student) => {
+  const isSameStudent = (student: Student, item: Pick<AbsenceValues, 'grade' | 'classNo' | 'number' | 'studentName'>): boolean =>
+    student.number === item.number
+    && student.name === item.studentName
+    && (!student.grade || student.grade === item.grade)
+    && (!student.classNo || student.classNo === item.classNo);
+  const labelOf = (student: Student): string => (student.grade && student.classNo
+    ? `${student.grade}학년 ${student.classNo}반 ${student.number}번`
+    : `${student.number}번`);
+  rosterChipsEl.replaceChildren(...roster.map((student, index) => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'chip';
-    chip.dataset.number = student.number;
+    chip.dataset.index = String(index);
     const no = document.createElement('b');
-    no.textContent = student.number;
+    no.textContent = formatStudentCode(student);
     chip.append(no, student.name);
-    if (student.number === current.number && student.name === current.studentName) chip.classList.add('is-active');
-    else if (queued.has(`${student.number}|${student.name}`)) chip.classList.add('is-queued');
-    chip.title = `${student.number}번 ${student.name}${queued.has(`${student.number}|${student.name}`) ? ' — 모아 둔 신고서가 있습니다' : ''}`;
+    const inQueue = queue.some((item) => isSameStudent(student, item));
+    if (isSameStudent(student, current)) chip.classList.add('is-active');
+    else if (inQueue) chip.classList.add('is-queued');
+    chip.title = `${labelOf(student)} ${student.name}${inQueue ? ' — 모아 둔 신고서가 있습니다' : ''}`;
     return chip;
   }));
   rosterEmptyHintEl.hidden = roster.length > 0;
   rosterNamesEl.replaceChildren(...roster.map((student) => {
     const option = document.createElement('option');
     option.value = student.name;
-    option.label = `${student.number}번`;
+    option.label = labelOf(student);
     return option;
   }));
   rosterStatusEl.textContent = roster.length > 0
     ? `학생 ${roster.length}명을 읽었습니다${roster.some((s) => s.guardian) ? ` (보호자 ${roster.filter((s) => s.guardian).length}명 포함)` : ''}.`
-    : (rosterTextEl.value.trim() ? '읽을 수 있는 학생이 없습니다. 한 줄에 「번호 이름」 순서로 적어 주세요.' : '');
+    : (rosterTextEl.value.trim() ? '읽을 수 있는 학생이 없습니다. 한 줄에 「5자리 학번 이름」(예: 10101 김가은) 순서로 적어 주세요.' : '');
 }
 
 function pickStudent(student: Student): void {
+  if (student.grade) input('grade').value = student.grade;
+  if (student.classNo) input('classNo').value = student.classNo;
   input('number').value = student.number;
   input('studentName').value = student.name;
   // 보호자 칸은 학생마다 다르므로, 명단에 보호자가 없으면 앞 학생의 이름이 남지 않게 비운다.
@@ -397,20 +413,24 @@ function setupRoster(): void {
     renderRoster();
   });
   rosterChipsEl.addEventListener('click', (event) => {
-    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-number]');
-    const student = chip && findByNumber(roster, chip.dataset.number ?? '');
+    const chip = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-index]');
+    const student = chip ? roster[Number(chip.dataset.index)] : undefined;
     if (student) pickStudent(student);
   });
-  // 번호만 치면 이름이, 이름을 고르면 번호가 따라온다.
+  // 번호만 치면 이름이, 이름을 고르면 학년·반·번호가 따라온다.
   input('number').addEventListener('input', () => {
-    const student = findByNumber(roster, input('number').value);
+    const student = findByNumber(roster, input('number').value, input('grade').value, input('classNo').value);
     if (!student) return;
+    if (student.grade) input('grade').value = student.grade;
+    if (student.classNo) input('classNo').value = student.classNo;
     input('studentName').value = student.name;
     input('guardianName').value = student.guardian;
   });
   input('studentName').addEventListener('input', () => {
     const student = findByName(roster, input('studentName').value);
     if (!student) return;
+    if (student.grade) input('grade').value = student.grade;
+    if (student.classNo) input('classNo').value = student.classNo;
     input('number').value = student.number;
     if (student.guardian) input('guardianName').value = student.guardian;
   });
@@ -624,7 +644,7 @@ function setupChips(): void {
       }
     });
   }
-  // 담임 확인 증명서류: 「없음」은 다른 낱말과 함께 고르지 않는다.
+  // 담임 확인 증빙서류: 「없음」은 다른 낱말과 함께 고르지 않는다.
   for (const box of radios('teacherEvidence')) {
     box.addEventListener('change', () => {
       if (!box.checked) return;
@@ -633,9 +653,18 @@ function setupChips(): void {
       }
     });
   }
+  const confirmPhoneCheck = document.getElementById('confirm-method-phone-check') as HTMLInputElement | null;
+  confirmPhoneCheck?.addEventListener('change', () => {
+    pickRadio('confirmMethod', confirmPhoneCheck.checked ? 'phone' : '');
+  });
 }
 
 function syncConditionalFields(): void {
+  const confirmPhoneCheck = document.getElementById('confirm-method-phone-check') as HTMLInputElement | null;
+  if (confirmPhoneCheck) {
+    confirmPhoneCheck.checked = radios('confirmMethod').find((el) => el.checked)?.value === 'phone';
+  }
+
   const otherMethod = radios('confirmMethod').find((el) => el.checked)?.value === 'other';
   const label = formEl.querySelector<HTMLElement>('[data-confirm-other]');
   if (label) label.hidden = !otherMethod || !formHas('confirmMethod:other');
@@ -904,8 +933,8 @@ const EDIT_GROUPS: Record<string, EditGroup> = {
   },
   schoolName: { title: '학교 이름', fields: [{ name: 'schoolName', label: '학교 이름', size: 'wide' }] },
   teacherEvidenceOther: {
-    title: '담임 확인 증명서류 — 기타',
-    fields: [{ name: 'teacherEvidenceOther', label: '기타 증명서류', size: 'wide' }],
+    title: '담임 확인 증빙서류 — 기타',
+    fields: [{ name: 'teacherEvidenceOther', label: '기타 증빙서류', size: 'wide' }],
   },
   confirmOther: {
     title: '확인방법 — 기타',
@@ -921,7 +950,7 @@ const EDIT_GROUPS: Record<string, EditGroup> = {
     choices: () => formButtons('[data-fill="confirmPerson"]'),
   },
   issue: {
-    title: '증명서류 발행',
+    title: '증빙서류 발행',
     fields: [{ name: 'issueDate', label: '발행일' }, { name: 'issuer', label: '발행기관' }],
   },
   teacherDate: {
@@ -1554,8 +1583,9 @@ async function initialize(): Promise<void> {
   setupParentUrl();
   setupPreviewEditing();
   // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
+  const confirmPhoneCheckEl = document.getElementById('confirm-method-phone-check');
   formEl.addEventListener('input', (event) => {
-    if (event.target !== rosterTextEl && event.target !== schoolSelectEl) onFormChanged();
+    if (event.target !== rosterTextEl && event.target !== schoolSelectEl && event.target !== confirmPhoneCheckEl) onFormChanged();
   });
   formEl.addEventListener('submit', (event) => event.preventDefault());
   syncPeriod();

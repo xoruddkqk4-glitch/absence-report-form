@@ -1,13 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findByName, findByNumber, parseRoster } from '../src/roster.ts';
+import { findByName, findByNumber, formatStudentCode, parseRoster } from '../src/roster.ts';
 
 test('번호 이름 [보호자] 를 읽는다 — 공백·탭·쉼표 모두', () => {
   assert.deepEqual(parseRoster('1 김가은\n2\t김나래\t김보호\n3, 박다온'), [
-    { number: '1', name: '김가은', guardian: '' },
-    { number: '2', name: '김나래', guardian: '김보호' },
-    { number: '3', name: '박다온', guardian: '' },
+    { grade: '', classNo: '', number: '1', name: '김가은', guardian: '' },
+    { grade: '', classNo: '', number: '2', name: '김나래', guardian: '김보호' },
+    { grade: '', classNo: '', number: '3', name: '박다온', guardian: '' },
   ]);
+});
+
+test('5자리 학번 이름 [보호자] 를 읽는다 — 학년·반·번호로 분리한다', () => {
+  const roster = parseRoster('학번\t성명\n10205 김가은\n21015\t박다온\t박보호\n30109, 이나래\n10206최모범');
+  assert.deepEqual(roster, [
+    { grade: '1', classNo: '2', number: '5', name: '김가은', guardian: '' },
+    { grade: '1', classNo: '2', number: '6', name: '최모범', guardian: '' },
+    { grade: '2', classNo: '10', number: '15', name: '박다온', guardian: '박보호' },
+    { grade: '3', classNo: '1', number: '9', name: '이나래', guardian: '' },
+  ]);
+  assert.equal(formatStudentCode(roster[0]), '10205');
+  assert.equal(formatStudentCode(roster[2]), '21015');
+});
+
+test('여러 반의 같은 번호도 함께 유지하고 학년·반·번호 순으로 정렬하며 학년·반으로 찾는다', () => {
+  const roster = parseRoster('10201 이나래\n10101 김가은');
+  assert.deepEqual(roster.map((s) => `${s.grade}-${s.classNo}-${s.number}:${s.name}`), [
+    '1-1-1:김가은',
+    '1-2-1:이나래',
+  ]);
+  assert.equal(findByNumber(roster, '1', '1', '2')?.name, '이나래');
+  assert.equal(findByNumber(roster, '1', '1', '1')?.name, '김가은');
+  assert.equal(findByNumber(roster, '1'), undefined);
 });
 
 test('번호가 없으면 이어서 매기고, 머리글 줄과 빈 줄은 건너뛴다', () => {
